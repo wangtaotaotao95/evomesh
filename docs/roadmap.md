@@ -106,3 +106,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Propagate cooperative tool/policy cancellation through SQL tasks without further tool calls, automatic reflection or false error/step-limit evolution evidence
 - [x] Bounded regular-file reads for knowledge indexing/freshness and skill discovery/loading, with private source-linked tool failures
 - [x] Evaluation budgets for tool-output truncation and context compaction, with regression comparison and candidate integration gates
+- [x] Validate MCP deadlines and platform thread-wait limits before starting background threads or server processes

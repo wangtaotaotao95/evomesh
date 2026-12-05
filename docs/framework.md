@@ -168,6 +168,17 @@ math = ["python", "/absolute/path/to/server.py"]
 
 A persistent stdio connection exposes `math__tool_name` tools. Closing the app closes its MCP clients. Optional dependency: official MCP Python SDK v2. Tools are discovered with pagination; the model calls the advertised schemas through normal `Tool` validation. MCP resources, prompts, sampling, elicitation, remote OAuth and media presentation are not yet implemented.
 
+Direct framework callers can set `MCPConnection(name, argv, timeout=30)` in
+seconds. The value must be a finite positive integer or float (not a boolean),
+and the value plus the bridge's five-second wait grace must fit Python's
+`threading.TIMEOUT_MAX`. Invalid values fail before a thread or server process is
+started, even when the optional MCP package is absent. Fractional seconds remain
+supported. The default is unchanged. This configures protocol/read and bridge
+waits, not an end-to-end hard deadline including shutdown; timing out does not
+prove that a remote side effect was cancelled. No automatic replay is introduced.
+Configuration failures occur before agent execution, so they do not create
+run-level evolution observations; actual tool failures keep MCP source provenance.
+
 MCP tool results marked `is_error` become `MCPToolError`, a `RuntimeError` subclass
 with explicit model-facing feedback. Text blocks are preferred; structured error
 content is serialized when no text is available. The agent receives bounded JSON

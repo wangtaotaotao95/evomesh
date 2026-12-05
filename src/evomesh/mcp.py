@@ -8,6 +8,7 @@ import re
 import threading
 from concurrent.futures import TimeoutError as FutureTimeout
 
+from .processes import validate_seconds
 from .tools import Tool, ToolFeedbackError
 
 
@@ -23,6 +24,9 @@ class MCPConnection:
     """
 
     def __init__(self, name: str, command: list[str], timeout: float = 30):
+        validate_seconds(timeout)
+        if timeout + 5 > threading.TIMEOUT_MAX:
+            raise ValueError("MCP timeout plus startup grace exceeds the thread wait limit")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,20}", name) or not command:
             raise ValueError("MCP needs a short namespace and command argv")
         self.name, self.command, self.timeout = name, command, timeout
