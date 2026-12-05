@@ -154,7 +154,7 @@ evomesh evaluate evals/offline.json --factory examples.evaluation_factory:create
 
 The factory is trusted operator-selected `module:function` code and creates a fresh `AgentApp` for each case. Local modules are resolved from the current directory. The bundled factory uses a temporary workspace/database and the offline demo model. For real evaluations, build a disposable fixture factory with your chosen model and authorized tools; the evaluator actually runs them. It does not automatically choose live providers or copy production state.
 
-Each case must have a unique name, prompt and at least one explicit assertion: `contains`, `not_contains`, `required_tools`, `forbidden_tools`, `file_sha256`, `max_model_calls`, `max_tool_calls`, `max_tool_errors`, or `max_duration_seconds`. Tool assertions refer to attempted calls. A duration budget is checked after the run, not a hard interrupt. Each case must complete successfully too. Reports contain check results and metrics, not raw prompts/answers; exceptions retain type only. Suite fingerprints prevent unrelated baseline/candidate comparisons. Exit status is nonzero when a case fails. `evaluate(factory, cases)` and `compare_reports(baseline, candidate)` are callable APIs.
+Each case must have a unique name, prompt and at least one explicit assertion: `contains`, `not_contains`, `required_tools`, `forbidden_tools`, `file_sha256`, `max_model_calls`, `max_tool_calls`, `max_tool_errors`, `max_tool_output_truncations`, `max_context_compactions`, or `max_duration_seconds`. Tool assertions refer to attempted calls. A duration budget is checked after the run, not a hard interrupt. Each case must complete successfully too. Reports contain check results and metrics, not raw prompts/answers; exceptions retain type only. Suite fingerprints prevent unrelated baseline/candidate comparisons. Exit status is nonzero when a case fails. `evaluate(factory, cases)` and `compare_reports(baseline, candidate)` are callable APIs.
 
 `file_sha256` checks actual workspace artifacts after the run and before the app
 factory closes. Supply a mapping of 1–20 relative paths to lowercase SHA-256 digests:
@@ -182,6 +182,20 @@ This is a final-state assertion, not proof that the current run created a file.
 Use a fresh disposable workspace and combine it with tool assertions when useful.
 Do not let concurrent writers modify artifacts during evaluation. These checks do
 not establish semantic document quality or replace independent acceptance policy.
+
+`max_tool_output_truncations` and `max_context_compactions` are nonnegative
+integer budgets (zero is allowed). They check the runtime counters after a run:
+truncated tool receipts and inference steps that trimmed history or shortened tool
+results. Missing metrics fail the requested check rather than being assumed zero.
+For example, add both fields with value `0` to require a successful fixture run
+without either form of information reduction. The counts do not measure lost
+bytes, answer quality or provider token usage; a deliberately paginated tool may
+also report truncation. Choose budgets appropriate to the task.
+
+These budgets participate in suite fingerprints and baseline comparisons, and
+fail the CLI/integration gate even if the answer contains all required words.
+They do not change runtime limits or stop a tool mid-execution. Existing suites
+that omit them keep their previous checks.
 
 Add an evaluation to the existing integration checks:
 

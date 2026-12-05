@@ -30,6 +30,8 @@ def validate_suite(cases):
         "max_tool_calls",
         "max_duration_seconds",
         "max_tool_errors",
+        "max_tool_output_truncations",
+        "max_context_compactions",
         "file_sha256",
     }
     for case in cases:
@@ -59,7 +61,13 @@ def validate_suite(cases):
                 or any(not isinstance(v, str) or not v or len(v) > 12000 for v in case[key])
             ):
                 raise ValueError("Expected nonempty string assertion arrays")
-        for key in ("max_model_calls", "max_tool_calls", "max_tool_errors"):
+        for key in (
+            "max_model_calls",
+            "max_tool_calls",
+            "max_tool_errors",
+            "max_tool_output_truncations",
+            "max_context_compactions",
+        ):
             if key in case and (type(case[key]) is not int or case[key] < 0):
                 raise ValueError("Call/error budgets must be nonnegative integers")
         if "max_duration_seconds" in case and (
@@ -133,7 +141,14 @@ def evaluate(factory, cases):
                 else item not in called
                 for item in case[key]
             )
-        for key in ("model_calls", "tool_calls", "duration_seconds", "tool_errors"):
+        for key in (
+            "model_calls",
+            "tool_calls",
+            "duration_seconds",
+            "tool_errors",
+            "tool_output_truncations",
+            "context_compactions",
+        ):
             if "max_" + key in case:
                 checks["max_" + key] = key in metrics and metrics[key] <= case["max_" + key]
         rows.append(
