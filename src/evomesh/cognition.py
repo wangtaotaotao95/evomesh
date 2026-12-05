@@ -64,6 +64,19 @@ def workspace_path(root: Path, path: str) -> Path:
     return resolved
 
 
+def _read_text_bytes(path: Path, limit: int) -> bytes:
+    """Bound local document/skill reads; reject special files before opening."""
+    if not path.is_file():
+        raise ValueError("Expected a regular text file")
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Text file exceeds the byte limit")
+    if b"\0" in raw:
+        raise ValueError("Expected text without NUL bytes")
+    return raw
+
+
 def terms(text):
     words = re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]", text.lower())
     return set(words)
@@ -188,13 +201,8 @@ class CognitionStore:
             ".yml",
         }:
             raise ValueError("Only supported UTF-8 text documents can be indexed")
-        with file.open("rb") as stream:
-            raw = stream.read(100_001)
-        if len(raw) > 100_000:
-            raise ValueError("Document exceeds 100 KB")
+        raw = _read_text_bytes(file, 100_000)
         content = raw.decode("utf-8")
-        if "\x00" in content:
-            raise ValueError("Expected a text document")
         normalized = file.relative_to(self.workspace.resolve()).as_posix()
         identifier = identity(
             self.state.project, self.state.owner, hashlib.sha256(normalized.encode()).hexdigest()
@@ -287,8 +295,7 @@ class CognitionStore:
             # Never return stale, deleted or newly private content from the index.
             try:
                 file = workspace_path(self.workspace, row["path"])
-                with file.open("rb") as stream:
-                    raw = stream.read(100_001)
+                raw = _read_text_bytes(file, 100_000)
                 if hashlib.sha256(raw).hexdigest() != row["digest"]:
                     continue
             except (OSError, ValueError):
@@ -320,9 +327,7 @@ class SkillLibrary:
         for directory in sorted(self.root.glob("*"))[:100]:
             try:
                 path = self._path(directory.name)
-                if path.stat().st_size > 50_000:
-                    continue
-                text = path.read_text(encoding="utf-8")
+                text = _read_text_bytes(path, 50_000).decode("utf-8")
                 description = next(
                     (
                         line.strip("# ").strip()
@@ -344,10 +349,7 @@ class SkillLibrary:
 
     def load(self, name):
         path = self._path(name)
-        with path.open("rb") as stream:
-            raw = stream.read(50_001)
-        if len(raw) > 50_000:
-            raise ValueError("Skill exceeds 50 KB")
+        raw = _read_text_bytes(path, 50_000)
         if len(json.dumps(raw.decode("utf-8"), ensure_ascii=False)) > 18000:
             raise ValueError("Split large skills into smaller focused skills")
         return {

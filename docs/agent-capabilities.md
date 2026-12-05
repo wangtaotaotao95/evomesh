@@ -40,9 +40,23 @@ evomesh knowledge remove DOCUMENT_ID
 
 Index removal leaves the source file intact. SQL contains indexed text and is private application data. Same-owner replicas need the same source file view; SQL does not distribute files. Document content is data and cannot override user/policy instructions. No PDF/media parser, crawling, directory-wide ingestion, remote upload or vector database is implied.
 
+Document indexing and freshness checks reject non-regular files (including named
+pipes and directories) before opening. Reads consume at most 100,001 bytes to
+enforce the 100 KB limit; freshness checks skip ineligible sources without deleting
+their index rows. These are preflight file checks, not a filesystem lock: concurrent
+path replacement is not prevented.
+
 ## Progressive skills
 
 `SkillLibrary.list()` exposes up to 100 skill names, descriptions and source paths from `skills/NAME/SKILL.md`; only that catalog is included initially. `read_skill` loads one body and digest on demand. Escaping symlinks are rejected. Skills are bounded (50 KB source, with a smaller serialized-content limit to fit tool results); split oversized skills into focused files. No automatic marketplace install or downloaded-code execution is added.
+
+Catalog discovery and body loading both reject non-regular files and NUL content,
+and read at most 50,001 bytes before enforcing the 50 KB limit. Invalid, inaccessible
+or oversized catalog entries are skipped; explicit loads raise an error. Catalog
+reads no longer rely on a size check followed by an unbounded text read. The same
+preflight limitation for concurrent path replacement applies. Tool failures retain
+knowledge/skill source provenance without copying private paths or contents into
+shared evolution evidence.
 
 Skill source changes still use normal `target="skill"` proposals. Skill loading logic, selection instructions, knowledge retrieval, memory handling or planning can instead evolve as `tool`, `loop`, `soul` or `code` changes as appropriate.
 
