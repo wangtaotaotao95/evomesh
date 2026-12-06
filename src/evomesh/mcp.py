@@ -16,6 +16,10 @@ class MCPToolError(ToolFeedbackError):
     """A remote tool returned is_error; transport/protocol failures remain exceptions."""
 
 
+class MCPUnsupportedContent(ToolFeedbackError):
+    """The remote call completed, but this text bridge cannot expose its full result."""
+
+
 class MCPConnection:
     """One trusted configured server, a persistent session, and namespaced tools.
 
@@ -105,6 +109,16 @@ class MCPConnection:
                 raise MCPToolError(feedback or "Remote tool failed without text details")
             if result.structured_content is not None:
                 return result.structured_content
+            unsupported = sorted({block.type for block in result.content if block.type != "text"})
+            if unsupported:
+                text = "\n".join(block.text for block in result.content if block.type == "text")
+                raise MCPUnsupportedContent(
+                    "Incomplete MCP result: unsupported content types: "
+                    + ", ".join(unsupported)
+                    + ". The remote call completed; do not replay it to recover missing content. "
+                    "Use a compatible media client or request a text/structured representation."
+                    + ("\nAvailable text (partial result):\n" + text if text else "")
+                )
             return "\n".join(block.text for block in result.content if block.type == "text")
 
         future = asyncio.run_coroutine_threadsafe(invoke(), self.loop)

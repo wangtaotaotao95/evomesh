@@ -185,9 +185,21 @@ content is serialized when no text is available. The agent receives bounded JSON
 with `error`, `feedback`, `feedback_chars` and `feedback_truncated`, allowing a
 subsequent model decision to correct arguments. An error result is not retried
 automatically by the bridge; earlier external effects may still need inspection.
-Successful result formats are unchanged, even if their business data contains
-fields named `error` or `is_error`. Transport/protocol exceptions retain the
+Text-only and structured successful result formats are unchanged, even if their
+business data contains fields named `error` or `is_error`. Transport/protocol exceptions retain the
 ordinary sanitized error handling.
+
+When a successful MCP result has no `structured_content` and includes non-text
+blocks (images, audio, resources or links), the text bridge raises
+`MCPUnsupportedContent` instead of silently discarding them. Its bounded feedback
+identifies unsupported block types and preserves available text as a partial
+result; binary payloads are not included. AgentApp counts a tool error with MCP
+source provenance, while captions stay in private conversation receipts only.
+This means the bridge cannot present the full result, not that the remote action
+failed. It does not retry the call; use a compatible client or a text representation.
+When structured content exists it remains the authoritative returned value;
+accompanying presentation blocks are not rendered. Remote `is_error` results still
+use `MCPToolError`. This does not add multimodal model input or media rendering.
 
 Framework tools can opt into the same feedback contract:
 

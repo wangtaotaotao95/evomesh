@@ -107,3 +107,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Bounded regular-file reads for knowledge indexing/freshness and skill discovery/loading, with private source-linked tool failures
 - [x] Evaluation budgets for tool-output truncation and context compaction, with regression comparison and candidate integration gates
 - [x] Validate MCP deadlines and platform thread-wait limits before starting background threads or server processes
+- [x] Explicit bounded MCP feedback for unsupported non-text results, retaining captions and private source-linked evidence without replaying remote actions
