@@ -224,6 +224,16 @@ The assistant and embedded apps use the same default `write_file` tool. Its fail
 now carry `src/evomesh/tools.py` provenance into shared evolution evidence without
 copying paths or replacement content into error observations.
 
+Each `search_files` match includes `sha256` of the exact source bytes read, including
+BOM and original line endings. Pass that digest as `expected_sha256` to
+`read_file_chunk`, `edit_file` or `write_file` to detect changes since discovery.
+For example, after a hit in `notes.txt`, use
+`{"path":"notes.txt","expected_sha256":"<hit.sha256>"}` with `read_file_chunk`.
+If the source changed, reread or search again before editing. The digest covers
+the whole file, not just the preview. It is not a lock or a consistent multi-file
+snapshot: files may change during scanning or between result pages. Existing
+call arguments are unchanged; consumers should accept the additional result field.
+
 `search_files` accepts a file or directory `path`, an optional `offset` (number of
 matching lines to skip) and `limit` (1–100 results, default 100). Results retain
 the existing `matches` and `truncated` fields, adding `next_offset`,
@@ -232,7 +242,7 @@ fits within 18,000 characters, including escaping. Follow `next_offset` with the
 same query/path; fewer than `limit` results may be returned to fit the budget.
 Each citation keeps its workspace-relative path, line number and up to 500
 characters of text around the first literal match on that line. Short lines keep
-the existing `path`, `line`, `text` shape. Long lines additionally report `column`
+`path`, `line`, `text` and `sha256` fields. Long lines additionally report `column`
 (1-based position of the first match), `match_chars` (full query length),
 `text_offset` (0-based start of the excerpt within the line), `line_chars`, and
 `text_truncated=true`. Positions count Unicode characters, not UTF-8 bytes or

@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -35,7 +36,14 @@ def test_complete_search_pages_are_valid_and_preserve_all_citations(tmp_path, su
         assert page["truncated"] is (page["next_offset"] is not None)
         offset = page["next_offset"]
     assert matches == [
-        {"path": name, "line": number, "text": line} for name in names for number in range(1, 61)
+        {
+            "path": name,
+            "line": number,
+            "text": line,
+            "sha256": hashlib.sha256((tmp_path / name).read_bytes()).hexdigest(),
+        }
+        for name in names
+        for number in range(1, 61)
     ]
 
 
@@ -50,7 +58,14 @@ def test_single_file_scope_and_exact_page_boundary(tmp_path, count):
     assert first["next_offset"] == (100 if count > 100 else None)
     if count > 100:
         last = json.loads(tool.invoke('{"query":"needle","path":"notes.txt","offset":100}'))
-        assert last["matches"] == [{"path": "notes.txt", "line": 101, "text": "needle"}]
+        assert last["matches"] == [
+            {
+                "path": "notes.txt",
+                "line": 101,
+                "text": "needle",
+                "sha256": hashlib.sha256(b"needle\n" * count).hexdigest(),
+            }
+        ]
         assert last["next_offset"] is None and not last["truncated"]
 
 
@@ -70,7 +85,14 @@ def test_invalid_scope_and_unsearchable_files_are_explicit(tmp_path):
         with pytest.raises(ValueError):
             tool.invoke(json.dumps({"query": "needle", "path": path}))
     page = json.loads(tool.invoke('{"query":"needle"}'))
-    assert page["matches"] == [{"path": "visible.txt", "line": 1, "text": "needle public"}]
+    assert page["matches"] == [
+        {
+            "path": "visible.txt",
+            "line": 1,
+            "text": "needle public",
+            "sha256": hashlib.sha256(b"needle public").hexdigest(),
+        }
+    ]
     assert page["skipped_files"] == 5
     assert page["scanned_files"] == 6
     assert "PRIVATE" not in json.dumps(page)
@@ -118,6 +140,7 @@ def test_scan_limit_can_be_narrowed_and_records_private_evolution_evidence(
                         "path": "private-folder/answer.txt",
                         "line": 1,
                         "text": "PRIVATE_NEEDLE",
+                        "sha256": hashlib.sha256(b"PRIVATE_NEEDLE").hexdigest(),
                     }
                 ]
                 assert not page["scan_limit_reached"] and page["next_offset"] is None

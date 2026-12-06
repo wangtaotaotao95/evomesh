@@ -300,6 +300,7 @@ def workspace_tools(root: Path) -> list[Tool]:
             except (ValueError, OSError):
                 skipped += 1
                 continue
+            digest = hashlib.sha256(raw).hexdigest()
             for number, line in enumerate(content.splitlines(), 1):
                 position = line.find(query)
                 if position < 0:
@@ -311,7 +312,12 @@ def workspace_tools(root: Path) -> list[Tool]:
                 # Queries longer than the preview still expose their full span as metadata.
                 context_before = min(100, max(0, 500 - len(query)))
                 start = min(max(0, position - context_before), max(0, len(line) - 500))
-                match = {"path": relative, "line": number, "text": line[start : start + 500]}
+                match = {
+                    "path": relative,
+                    "line": number,
+                    "text": line[start : start + 500],
+                    "sha256": digest,
+                }
                 if len(line) > 500:
                     match.update(
                         column=position + 1,
@@ -429,7 +435,9 @@ def workspace_tools(root: Path) -> list[Tool]:
             "up to 500 characters around the first match. Long lines add column (1-based), "
             "match_chars, text_offset (0-based within the line), line_chars and text_truncated. "
             "column and text_offset count Unicode characters, not bytes. "
-            "Read the file for full long matches.",
+            "Read the file for full long matches. Each match includes sha256 of the bytes read; "
+            "pass it as expected_sha256 to read_file_chunk/edit_file/write_file to detect changes. "
+            "This is a per-file digest, not a consistent snapshot of the whole search.",
             object_schema(
                 {
                     "query": {"type": "string", "minLength": 1},

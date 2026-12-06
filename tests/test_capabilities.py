@@ -1,3 +1,4 @@
+import hashlib
 import json
 import socket
 import sys
@@ -29,7 +30,14 @@ def test_file_search_edit_and_boundaries(tmp_path):
     (tmp_path / ".env").write_text("needle secret")
     (tmp_path / "outside").symlink_to(tmp_path.parent)
     result = json.loads(tools["search_files"].invoke('{"query":"needle"}'))
-    assert result["matches"] == [{"path": "note.txt", "line": 2, "text": "needle"}]
+    assert result["matches"] == [
+        {
+            "path": "note.txt",
+            "line": 2,
+            "text": "needle",
+            "sha256": hashlib.sha256(b"one\nneedle\n").hexdigest(),
+        }
+    ]
     tools["edit_file"].invoke('{"path":"note.txt","old":"needle","new":"updated"}')
     assert (tmp_path / "note.txt").read_text() == "one\nupdated\n"
     with pytest.raises(ValueError):
