@@ -31,6 +31,16 @@ with AgentApp.from_config("evomesh.toml", tools=[count_words]) as app:
 
 `@tool` derives JSON Schema from annotated scalar, list, dictionary, union/Optional and Literal parameters, including defaults. For complex schemas, construct `Tool(name, description, parameters, handler)` directly. Duplicate names are rejected. Handlers are synchronous; `await app.arun(...)` offloads the runtime for async services.
 
+Tool arguments reject duplicate object keys (including nested objects and escaped
+equivalent names), `NaN`, infinities, and numbers that overflow Python's finite
+float range. These raise `evomesh.tools.InvalidToolArguments` before the handler
+or `before_tool` policy hook runs. The loop gives corrective feedback and records
+the failure count and source provenance, without copying private argument values
+into shared evolution observations. Valid arguments still undergo the tool's
+JSON Schema validation. Validation is per call: earlier calls in a batch can have
+effects, and a rejected call does not roll them back. JSON numbers still use
+Python's normal integer/float precision; this is not decimal arithmetic.
+
 ## Replace any layer
 
 - **Model:** pass `model=your_adapter` or `model_factory=lambda: YourAdapter(...)`. Implement `complete(messages, tools) -> assistant_message`. Return a dict with `role="assistant"`; optional `content` and `reasoning_content` must be strings or null. Optional `tool_calls` must be a list or null; each call requires a nonempty string `id` unique within the reply, and a `function` dict with a nonempty string `name` and string `arguments`. An omitted call `type` is treated as a function for compatibility; when present it must equal `"function"`. The full reply is validated before any of its tools execute; malformed replies raise `evomesh.models.InvalidModelResponse` and record model-failure evidence. Argument JSON and tool schemas are checked during tool execution, preserving corrective feedback. A shared model instance must be thread-safe if used concurrently.

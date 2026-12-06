@@ -4,12 +4,47 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
+
+
+class InvalidToolArguments(ValueError):
+    """Ambiguous or non-finite JSON arguments; no handler has been invoked."""
+
+
+def _argument_object(pairs: list[tuple[str, Any]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise InvalidToolArguments("Tool argument objects must have unique keys")
+        result[key] = value
+    return result
+
+
+def _argument_constant(value: str):
+    raise InvalidToolArguments("Tool arguments must use finite JSON numbers")
+
+
+def _argument_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise InvalidToolArguments("Tool argument number exceeds finite float range")
+    return number
+
+
+def parse_tool_arguments(arguments: str) -> Any:
+    """Decode arguments consistently for execution, policy and repeat detection."""
+    return json.loads(
+        arguments,
+        object_pairs_hook=_argument_object,
+        parse_constant=_argument_constant,
+        parse_float=_argument_float,
+    )
 
 
 @dataclass
@@ -44,7 +79,7 @@ class Tool:
         }
 
     def invoke(self, arguments: str) -> str:
-        values = json.loads(arguments)
+        values = parse_tool_arguments(arguments)
         Draft202012Validator(self.parameters).validate(values)
         result = self.handler(**values)
         return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)

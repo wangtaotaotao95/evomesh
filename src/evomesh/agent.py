@@ -13,7 +13,14 @@ from .evolution import git, make_change, make_edit_change, revision, source_file
 from .learning import capability_catalog, friction_detail
 from .models import Model, validate_message
 from .store import Store
-from .tools import Tool, ToolFeedbackError, object_schema, text_page
+from .tools import (
+    InvalidToolArguments,
+    Tool,
+    ToolFeedbackError,
+    object_schema,
+    parse_tool_arguments,
+    text_page,
+)
 
 DEFAULT_SOUL = """You are EvoMesh, a practical personal assistant.
 Complete the user's task using the available tools. Be honest about uncertainty.
@@ -162,7 +169,7 @@ class Agent:
                     name = call["function"]["name"]
                     raw_arguments = call["function"]["arguments"]
                     try:
-                        normalized = json.dumps(json.loads(raw_arguments), sort_keys=True)
+                        normalized = json.dumps(parse_tool_arguments(raw_arguments), sort_keys=True)
                     except (ValueError, TypeError):
                         normalized = str(raw_arguments)
                     signature = (name, normalized)
@@ -181,7 +188,7 @@ class Agent:
                     output_truncated = False
                     try:
                         if self.before_tool is not None and not self.before_tool(
-                            name, json.loads(call["function"]["arguments"])
+                            name, parse_tool_arguments(raw_arguments)
                         ):
                             raise PermissionError("Tool denied by application policy")
                         output = self.tools[name].invoke(call["function"]["arguments"])
@@ -219,6 +226,12 @@ class Agent:
                         if registered and registered.source_paths:
                             capability = registered.capability
                             provenance = {"source_paths": list(registered.source_paths)}
+                        if isinstance(exc, InvalidToolArguments):
+                            provenance["source_paths"] = list(
+                                dict.fromkeys(
+                                    [*provenance.get("source_paths", []), "src/evomesh/tools.py"]
+                                )
+                            )
                         self.observe(
                             "tool_error",
                             friction_detail(
@@ -231,7 +244,12 @@ class Agent:
                         else:
                             feedback = {
                                 "error": type(exc).__name__,
-                                "hint": "Check tool arguments and workspace paths.",
+                                "hint": (
+                                    "Use unique object keys and finite JSON numbers; "
+                                    "inspect earlier effects before retrying."
+                                    if isinstance(exc, InvalidToolArguments)
+                                    else "Check tool arguments and workspace paths."
+                                ),
                             }
                         output = json.dumps(feedback, ensure_ascii=False)
                     if outcome == "ok" and name == "search_knowledge" and output == "[]":
