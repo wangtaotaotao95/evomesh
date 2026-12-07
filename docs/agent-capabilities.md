@@ -154,7 +154,24 @@ evomesh evaluate evals/offline.json --factory examples.evaluation_factory:create
 
 The factory is trusted operator-selected `module:function` code and creates a fresh `AgentApp` for each case. Local modules are resolved from the current directory. The bundled factory uses a temporary workspace/database and the offline demo model. For real evaluations, build a disposable fixture factory with your chosen model and authorized tools; the evaluator actually runs them. It does not automatically choose live providers or copy production state.
 
-Each case must have a unique name, prompt and at least one explicit assertion: `contains`, `not_contains`, `required_tools`, `forbidden_tools`, `file_sha256`, `max_model_calls`, `max_tool_calls`, `max_tool_errors`, `max_tool_output_truncations`, `max_context_compactions`, or `max_duration_seconds`. Tool assertions refer to attempted calls. A duration budget is checked after the run, not a hard interrupt. Each case must complete successfully too. Reports contain check results and metrics, not raw prompts/answers; exceptions retain type only. Suite fingerprints prevent unrelated baseline/candidate comparisons. Exit status is nonzero when a case fails. `evaluate(factory, cases)` and `compare_reports(baseline, candidate)` are callable APIs.
+Each case must have a unique name, prompt and at least one explicit assertion: `contains`, `not_contains`, `required_tools`, `required_successful_tools`, `forbidden_tools`, `file_sha256`, `max_model_calls`, `max_tool_calls`, `max_tool_errors`, `max_tool_output_truncations`, `max_context_compactions`, or `max_duration_seconds`. A duration budget is checked after the run, not a hard interrupt. Each case must complete successfully too. Reports contain check results and metrics, not raw prompts/answers; exceptions retain type only. Suite fingerprints prevent unrelated baseline/candidate comparisons. Exit status is nonzero when a case fails. `evaluate(factory, cases)` and `compare_reports(baseline, candidate)` are callable APIs.
+
+`required_tools` and `forbidden_tools` refer to attempted calls, including calls
+blocked by policy or rejected before the handler runs. `required_successful_tools`
+is a nonempty array of tool names, each of which must have at least one
+`tool_completed` event with `outcome="ok"`. Exceptions, policy denials, explicit
+tool-result errors, and missing completion receipts do not satisfy it, even when
+the final answer claims success. A failed attempt followed by a successful retry
+can pass; add `max_tool_errors: 0` when no failures are acceptable. This assertion
+does not initiate retries or change execution behavior.
+
+Success means the registered tool reported a successful completion. It does not
+prove the business outcome or validate arbitrary tool return values: custom tools
+must raise an error or provide `result_is_error` when a result represents failure.
+Combine success requirements with artifact/answer assertions as needed. Reports
+include only the aggregate check boolean and existing metrics, not tool arguments
+or output. The new assertion participates in suite fingerprints, regression
+comparisons, CLI exit status and configured evolution integration gates.
 
 `file_sha256` checks actual workspace artifacts after the run and before the app
 factory closes. Supply a mapping of 1–20 relative paths to lowercase SHA-256 digests:
@@ -166,6 +183,7 @@ case = {
     "name": "save-note",
     "prompt": "Save exactly hello followed by a newline to result.txt",
     "file_sha256": {"result.txt": hashlib.sha256(b"hello\n").hexdigest()},
+    "required_successful_tools": ["write_file"],
     "max_tool_errors": 0,
 }
 ```

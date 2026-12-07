@@ -25,6 +25,7 @@ def validate_suite(cases):
         "contains",
         "not_contains",
         "required_tools",
+        "required_successful_tools",
         "forbidden_tools",
         "max_model_calls",
         "max_tool_calls",
@@ -53,7 +54,13 @@ def validate_suite(cases):
                 safe_path(path)
                 if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
                     raise ValueError("Expected a lowercase SHA-256 digest")
-        for key in ("contains", "not_contains", "required_tools", "forbidden_tools"):
+        for key in (
+            "contains",
+            "not_contains",
+            "required_tools",
+            "required_successful_tools",
+            "forbidden_tools",
+        ):
             if key in case and (
                 not isinstance(case[key], list)
                 or not case[key]
@@ -125,9 +132,16 @@ def evaluate(factory, cases):
         except Exception as exc:
             error = type(exc).__name__
         called = {e["tool"] for e in events if e["kind"] == "tool_started"}
+        succeeded = {
+            e["tool"] for e in events if e["kind"] == "tool_completed" and e.get("outcome") == "ok"
+        }
         checks = {"completed": error is None and metrics.get("status") == "succeeded"}
         if "file_sha256" in case:
             checks["file_sha256"] = files_match
+        if "required_successful_tools" in case:
+            checks["required_successful_tools"] = all(
+                name in succeeded for name in case["required_successful_tools"]
+            )
         for key in ("contains", "not_contains", "required_tools", "forbidden_tools"):
             if key not in case:
                 continue
