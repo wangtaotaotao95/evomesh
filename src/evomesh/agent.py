@@ -41,6 +41,10 @@ class StepLimitExceeded(RuntimeError):
     pass
 
 
+class IncompleteSourceRead(ToolFeedbackError):
+    """An existing file cannot be replaced or deleted after only a partial read."""
+
+
 class ReflectionFailed(RuntimeError):
     """Reflection stopped after durable proposals were saved; do not replay blindly."""
 
@@ -316,6 +320,8 @@ class Agent:
         repo, base = self.repo, revision(self.repo)
         recorded: list[str] = []
         inspected: set[str] = set()
+        read_ranges: dict[str, list[tuple[int, int]]] = {}
+        fully_read: set[str] = set()
         source_paths: list[str] | None = None
         observations = self.store.observations(self.project)
         recent_proposals = [
@@ -446,9 +452,19 @@ class Agent:
         def read_source(path: str, offset: int = 0, limit: int = 12000) -> dict:
             content = source_file(repo, base, path)
             if content is None:
-                return {"path": path, "content": None, "next_offset": None}
-            result = text_page(content.decode(), offset, limit, path=path)
+                return {"path": path, "content": None, "next_offset": None, "fully_read": False}
+            result = text_page(content.decode(), offset, limit, path=path, fully_read=False)
             inspected.add(path)
+            ranges = read_ranges.setdefault(path, [])
+            ranges.append((offset, offset + len(result["content"])))
+            covered = 0
+            for start, end in sorted(ranges):
+                if start > covered:
+                    break
+                covered = max(covered, end)
+            if covered == result["total_chars"]:
+                fully_read.add(path)
+            result["fully_read"] = path in fully_read
             return result
 
         def propose(target: str, rationale: str, files: list[dict], observation_ids=None) -> str:
@@ -468,7 +484,15 @@ class Agent:
                         raise ValueError("Read source before proposing exact edits")
                     changes.append(make_edit_change(repo, base, file["path"], file["edits"]))
                 else:
-                    changes.append(make_change(repo, base, file["path"], file["content"]))
+                    change = make_change(repo, base, file["path"], file["content"])
+                    if change["before_sha256"] is not None and file["path"] not in fully_read:
+                        raise IncompleteSourceRead(
+                            "Full replacement or deletion requires reading every character of "
+                            "each existing file in this review. Read missing pages with "
+                            "read_source until fully_read is true, or use exact edits for a "
+                            "localized change after inspecting its source. No proposal was saved."
+                        )
+                    changes.append(change)
             identifier = submit(
                 self.store,
                 repo,
@@ -586,7 +610,8 @@ class Agent:
                 "read_source",
                 "Read a page of tracked UTF-8 source at the pinned revision. Offsets count "
                 "characters, not bytes. Continue with next_offset until null; never assume "
-                "a partial page is the full file. Missing files return null content.",
+                "a partial page is the full file. fully_read reports whether this review has "
+                "read all characters, including earlier pages. Missing files return null content.",
                 object_schema(
                     {
                         "path": {"type": "string"},
@@ -604,6 +629,8 @@ class Agent:
                 "Record one proposal. Each file uses either content (full replacement or null "
                 "for deletion) or edits (sequential unique old/new literal replacements). "
                 "Read source first; use edits for small changes to existing files. "
+                "Replacing or deleting an existing file requires read_source fully_read=true; "
+                "new files do not require a previous read. "
                 "Missing/ambiguous matches reject the entire proposal without saving changes.",
                 object_schema(
                     {
@@ -648,6 +675,8 @@ class Agent:
                     required=["target", "rationale", "files"],
                 ),
                 propose,
+                source_paths=("src/evomesh/agent.py", "src/evomesh/evolution.py"),
+                capability="evolution",
             ),
         ]
         if proactive:

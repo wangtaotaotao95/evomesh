@@ -503,7 +503,7 @@ connected to the existing evidence and validation gates without treating a parti
 search preview as a complete review. Lease guards are checked between scanned files.
 
 `read_source` returns character-based pages with `offset`, `total_chars` and
-`next_offset`; follow `next_offset` until null to read a complete file. Responses
+`next_offset`; follow `next_offset` from zero until null to read a complete file. Responses
 include JSON escaping in their size budget, so large or escape-heavy files remain
 valid JSON below the tool output limit. Before reading a Git blob, the shared source
 reader checks its pinned tree metadata and rejects files larger than 100,000 bytes.
@@ -513,6 +513,25 @@ as exact-edit results; older or directly queued oversized proposals are rejected
 by the integration gate. This bounds source bytes returned to Python, not Git's own
 memory use when reading packed objects. Never build a full replacement from only
 one partial source page.
+
+Each source page also returns `fully_read`: whether this review has received every
+character of that file at its pinned revision. Out-of-order and overlapping pages
+count toward coverage; a gap, a search preview, or a read at EOF does not count as
+a full read. Only characters actually returned within the JSON output budget count.
+Replacing or deleting an existing file through `propose_evolution` requires
+`fully_read=true`. Otherwise the entire proposal is rejected with
+`IncompleteSourceRead` feedback and no partial SQL proposal, including any new
+files in that request. Read the missing pages or use exact edits for a localized
+change. Empty existing files require a read too; genuinely new files need no prior
+read. Coverage resets on each reflection cycle and never follows a moving HEAD.
+
+This applies to both manual and proactive model reflection. Exact edits retain
+their existing source-inspection and unique-match requirements. Trusted framework
+code calling `make_change`/`submit` directly retains its existing API contract;
+all proposals still require the separate integration checks. Read coverage proves
+delivery of source pages, not model comprehension or that old pages remain in the
+current context. Rejected proposal calls record evolution/source provenance in
+shared observations without copying private paths or replacement content.
 
 Manual and proactive reflection start with summaries of the latest 20 observations
 and 10 proposals in the configured project. The summary JSON is bounded to 18,000

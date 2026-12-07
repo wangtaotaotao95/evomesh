@@ -170,6 +170,7 @@ def test_reflection_source_pages_are_complete_and_fit_tool_output(store, project
                 page = json.loads(raw)
                 assert page["offset"] == sum(map(len, self.pages))
                 assert page["total_chars"] == len(source)
+                assert page["fully_read"] is (page["next_offset"] is None)
                 self.pages.append(page["content"])
                 offset = page["next_offset"]
                 if offset is None:
