@@ -122,14 +122,19 @@ class BrowserSession:
         labels=None,
         state=None,
         checked=None,
+        delta_y=None,
     ):
         if action == "open":
             check_url(url or "", self.allowed_hosts)
         if (
-            action in {"click", "hover", "fill", "press", "select", "wait", "check"}
+            action in {"click", "hover", "scroll", "fill", "press", "select", "wait", "check"}
             and not selector
         ):
             raise ValueError("A CSS selector is required")
+        if action == "scroll" and (
+            type(delta_y) is not int or delta_y == 0 or not -5000 <= delta_y <= 5000
+        ):
+            raise ValueError("delta_y must be a nonzero integer between -5000 and 5000")
         if action == "check" and type(checked) is not bool:
             raise ValueError("checked must be a boolean target state")
         if action == "wait":
@@ -167,6 +172,9 @@ class BrowserSession:
             self.page.locator(selector).click()
         elif action == "hover":
             self.page.locator(selector).hover()
+        elif action == "scroll":
+            self.page.locator(selector).hover()
+            self.page.mouse.wheel(0, delta_y)
         elif action == "fill":
             self.page.locator(selector).fill(text)
         elif action == "check":
@@ -207,11 +215,12 @@ class BrowserSession:
         labels=None,
         state=None,
         checked=None,
+        delta_y=None,
     ):
         if self.closed:
             raise ValueError("Browser session is closed")
         return self.executor.submit(
-            self._operate, action, url, selector, text, key, values, labels, state, checked
+            self._operate, action, url, selector, text, key, values, labels, state, checked, delta_y
         ).result()
 
     def _close(self):
@@ -242,9 +251,13 @@ def browser_tool(session_factory) -> Tool:
     return Tool(
         "browser",
         "Use a fresh Chromium page, retained within this task only: open, snapshot, click, hover, "
-        "fill, press, select, check, wait, back, screenshot. "
+        "scroll, fill, press, select, check, wait, back, screenshot. "
         "hover needs selector: move the pointer to reveal menus/tooltips without clicking; "
         "inspect the returned snapshot before choosing the next action. "
+        "scroll needs selector and delta_y (nonzero integer, -5000 to 5000 pixels): "
+        "hovers the target then sends a vertical mouse wheel event; positive moves down. "
+        "Use a scrollable container or an element in the page region. Scrolling and lazy "
+        "loading may finish later: use wait for the expected result, then inspect snapshot. "
         "press needs selector and key (e.g. Enter, Tab). "
         "check needs selector and checked (boolean): sets a native checkbox's desired state "
         "without toggling it on repeated calls; checked=true can select a native radio button. "
@@ -266,6 +279,7 @@ def browser_tool(session_factory) -> Tool:
                         "snapshot",
                         "click",
                         "hover",
+                        "scroll",
                         "fill",
                         "press",
                         "select",
@@ -280,6 +294,12 @@ def browser_tool(session_factory) -> Tool:
                 "text": {"type": "string"},
                 "state": {"enum": ["visible", "hidden", "attached", "detached"]},
                 "checked": {"type": "boolean"},
+                "delta_y": {
+                    "type": "integer",
+                    "minimum": -5000,
+                    "maximum": 5000,
+                    "not": {"const": 0},
+                },
                 "key": {"type": "string", "minLength": 1, "maxLength": 100},
                 "values": {
                     "type": "array",

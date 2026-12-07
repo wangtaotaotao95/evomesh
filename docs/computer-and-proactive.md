@@ -69,7 +69,7 @@ supervisor can report/restart it. `app.evolve_once()` remains the one-cycle API.
 |---|---|
 | `terminal` | Explicit argv, optional workspace-relative `cwd`, no implicit shell; bounded output; timeout kills process group |
 | `execute_code` | One-shot Python (`-I`) or local Node.js; optional `cwd`; same backend/timeout as terminal |
-| `browser` | `open`, `snapshot`, `click`, `hover`, `fill`, `press`, `select`, `check`, `wait`, `back`, `screenshot`; inspect snapshots to choose CSS selectors |
+| `browser` | `open`, `snapshot`, `click`, `hover`, `scroll`, `fill`, `press`, `select`, `check`, `wait`, `back`, `screenshot`; inspect snapshots to choose CSS selectors |
 | `list_files_page` | Paginated directory names with listing digest checks; directories end in `/` |
 | `read_file_chunk` | Bounded UTF-8 pages with character offsets and optional SHA-256 version checks |
 | `search_files` | Literal substring search in a file/directory, bounded pages with path/line citations; at most 1,000 files per call |
@@ -348,6 +348,29 @@ item. Use `wait` for menus that load asynchronously. Moving the pointer elsewher
 can close a hover menu. This does not add arbitrary coordinates, drag-and-drop or
 desktop pointer control. Failures use the existing browser source-linked SQL
 evidence without copying selectors, URLs or page contents into the shared ledger.
+
+Use `scroll` to explore a long page or a nested feed that loads more items:
+
+```json
+{"action": "scroll", "selector": "#results", "delta_y": 600}
+```
+
+Framework callers use `session.operate("scroll", selector="#results", delta_y=600)`.
+Choose a visible scrollable container or an element in the desired page region.
+The target is hovered with normal actionability checks, then receives a vertical
+mouse wheel event. `delta_y` is a nonzero integer from -5000 to 5000 CSS pixels;
+positive moves down and negative moves up. Invalid arguments fail before browser
+startup. The result uses the same bounded snapshot and truncation metrics as other
+browser actions, and failures retain browser source provenance in SQL evidence.
+
+[Playwright wheel events](https://playwright.dev/python/docs/api/class-mouse#mouse-wheel)
+return before scrolling finishes. Use `wait` for an expected item or loading state,
+then inspect a snapshot before continuing. Page handlers can cancel the event,
+trigger network requests, or allow it to scroll an ancestor at a container edge;
+the result does not guarantee that the requested distance was traveled. Each call
+is one wheel event, with no automatic retry or scroll-to-bottom loop. Hovering can
+itself scroll a target into view. The agent's existing identical-call repeat limit
+still applies to repeated scroll requests. Horizontal scrolling is not exposed yet.
 
 Form controls support `press` with a CSS `selector` and `key` (for example `Enter`,
 `Tab`, `Backspace` or a Playwright key combination). `select` targets a native HTML

@@ -110,3 +110,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Explicit bounded MCP feedback for unsupported non-text results, retaining captions and private source-linked evidence without replaying remote actions
 - [x] Workspace search hits carry exact-byte source digests for version-checked follow-up reads and edits
 - [x] Reject ambiguous duplicate keys and non-finite tool arguments before handlers/policy hooks, with corrective feedback and private source-linked evolution evidence
+- [x] Element-targeted bounded vertical browser scrolling for pages and lazy-loaded nested feeds, with private source-linked failure evidence

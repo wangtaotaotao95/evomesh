@@ -723,3 +723,164 @@ def test_chromium_hover_failure_records_private_source_evidence(
     assert detail["capability"] == "browser" and detail["error"] == error_type
     assert detail["source_paths"] == ["src/evomesh/browser.py"]
     assert "PRIVATE" not in rows[0]["detail"] and "example.com" not in rows[0]["detail"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"delta_y": 200},
+        {"selector": "", "delta_y": 200},
+        *[
+            {"selector": "#feed", "delta_y": value}
+            for value in (None, True, 0, 0.5, "200", -5001, 5001)
+        ],
+    ],
+)
+def test_scroll_validates_before_start(tmp_path, arguments):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        with pytest.raises(ValueError):
+            session.operate("scroll", **arguments)
+        assert session.page is None and session.driver is None
+
+
+@pytest.mark.parametrize("delta_y", [-5000, 5000])
+def test_scroll_valid_input_requires_open_page(tmp_path, delta_y):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        with pytest.raises(ValueError, match="Open a page first"):
+            session.operate("scroll", selector="#feed", delta_y=delta_y)
+
+
+@pytest.fixture
+def scroll_page(monkeypatch):
+    if os.getenv("EVOMESH_TEST_BROWSER") != "1":
+        pytest.skip("Enable EVOMESH_TEST_BROWSER after playwright install chromium")
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", ("93.184.216.34", 443))]
+    )
+    original = BrowserSession._start
+
+    def start(self):
+        original(self)
+        self.context.route(
+            "https://example.com/**",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""<title>Scroll fixture</title>
+                <style>
+                  body {min-height: 2500px}
+                  #page-target {position: fixed; right: 20px; top: 20px;
+                                width: 120px; height: 100px}
+                  #feed {height: 200px; width: 350px; overflow-y: auto;
+                         overscroll-behavior: contain}
+                  #space {height: 1500px}
+                  #blocked {position: relative; width: 200px; height: 80px}
+                  #cover {position: absolute; inset: 0; z-index: 1}
+                </style>
+                <div id="feed"><div id="space">Feed start</div></div>
+                <div id="page-target">Page region</div>
+                <p id="status">Idle</p><p id="clicks">No click</p>
+                <div id="blocked"><button id="PRIVATE_BLOCKED">Covered</button>
+                  <div id="cover">Cover</div></div>
+                <div class="duplicate">One</div><div class="duplicate">Two</div>
+                <script>
+                  window.addEventListener('scroll', () => {
+                    document.querySelector('#page-target').dataset.position =
+                      window.scrollY === 0 ? 'top' : 'down';
+                  });
+                  const feed = document.querySelector('#feed');
+                  feed.addEventListener('scroll', () => {
+                    if (feed.scrollTop > 100 && !document.querySelector('#loaded')) {
+                      const button = document.createElement('button');
+                      button.id = 'loaded'; button.textContent = 'Loaded item';
+                      button.onclick = () => document.querySelector('#clicks').textContent =
+                        'Selected loaded item';
+                      feed.append(button);
+                    }
+                    const up = feed.scrollTop === 0;
+                    document.querySelector('#status').textContent = up ? 'At top' : 'Scrolled';
+                    document.querySelector('#status').dataset.position = up ? 'top' : 'down';
+                  });
+                </script>""",
+            ),
+        )
+
+    monkeypatch.setattr(BrowserSession, "_start", start)
+
+
+def test_chromium_scroll_loads_nested_feed_and_can_return_up(tmp_path, scroll_page):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        item = browser_tool(lambda: session)
+        opened = session.operate("open", url="https://example.com/")
+        assert "Loaded item" not in opened["snapshot"]
+        for delta_y, state in [(600, "down"), (-600, "top")]:
+            raw = item.invoke(
+                json.dumps({"action": "scroll", "selector": "#feed", "delta_y": delta_y})
+            )
+            assert len(raw) <= 18000
+            assert json.loads(raw)["title"] == "Scroll fixture"
+            result = session.operate("wait", selector=f'#status[data-position="{state}"]')
+            assert "Loaded item" in result["text"] and "No click" in result["text"]
+            assert (
+                session.executor.submit(lambda: session.page.evaluate("window.scrollY")).result()
+                == 0
+            )
+        assert "Selected loaded item" in session.operate("click", selector="#loaded")["text"]
+
+
+def test_chromium_scroll_moves_page_without_scrolling_nested_feed(tmp_path, scroll_page):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/")
+        for delta_y, state in [(500, "down"), (-500, "top")]:
+            session.operate("scroll", selector="#page-target", delta_y=delta_y)
+            session.operate("wait", selector=f'#page-target[data-position="{state}"]')
+            position = session.executor.submit(
+                lambda: session.page.evaluate("window.scrollY")
+            ).result()
+            assert (position > 0) if state == "down" else (position == 0)
+        assert "Loaded item" not in session.operate("snapshot")["text"]
+
+
+@pytest.mark.parametrize(
+    "selector,error_type", [("#PRIVATE_BLOCKED", "TimeoutError"), (".duplicate", "Error")]
+)
+def test_chromium_scroll_failure_has_private_source_evidence(
+    tmp_path, store, project, scroll_page, selector, error_type
+):
+    class Model:
+        def complete(self, messages, tools):
+            if messages[-1]["role"] == "tool":
+                assert json.loads(messages[-1]["content"])["error"] == error_type
+                return {"role": "assistant", "content": "Inspect another scroll target"}
+            schema = next(tool for tool in tools if tool["function"]["name"] == "browser")
+            assert "scroll" in schema["function"]["parameters"]["properties"]["action"]["enum"]
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "scroll",
+                        "function": {
+                            "name": "browser",
+                            "arguments": json.dumps(
+                                {"action": "scroll", "selector": selector, "delta_y": 600}
+                            ),
+                        },
+                    }
+                ],
+            }
+
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/")
+        session.executor.submit(session.context.set_default_timeout, 200).result()
+        with AgentApp(
+            Config(project=project, workspace=tmp_path), store=store, model=Model()
+        ) as app:
+            app.register(browser_tool(lambda: session))
+            assert app.run("Synthetic scroll task") == "Inspect another scroll target"
+            assert app.last_run_metrics["tool_errors"] == 1
+        assert "Loaded item" not in session.operate("snapshot")["text"]
+    rows = store.observations(project)
+    assert len(rows) == 1 and rows[0]["kind"] == "tool_error"
+    detail = json.loads(rows[0]["detail"])
+    assert detail["capability"] == "browser" and detail["error"] == error_type
+    assert detail["source_paths"] == ["src/evomesh/browser.py"]
+    assert "PRIVATE" not in json.dumps(rows) and "example.com" not in json.dumps(rows)
