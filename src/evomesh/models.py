@@ -15,6 +15,14 @@ class InvalidModelResponse(ValueError):
     """A model reply cannot safely participate in the assistant/tool protocol."""
 
 
+class ModelOutputTruncated(InvalidModelResponse):
+    """The provider stopped generation at its output token limit."""
+
+
+class ModelContentFiltered(InvalidModelResponse):
+    """The provider omitted generated content due to its content filter."""
+
+
 def validate_message(message: dict) -> dict:
     """Check the entire reply before any tool executes; never echo provider data."""
     if not isinstance(message, dict) or message.get("role") != "assistant":
@@ -64,7 +72,14 @@ class ChatModel:
         if response.is_error:
             # Provider bodies and request URLs can contain secrets; keep diagnostics minimal.
             raise RuntimeError(f"Model endpoint returned HTTP {response.status_code}")
-        message = validate_message(response.json()["choices"][0]["message"])
+        choice = response.json()["choices"][0]
+        # A structurally valid prefix is still incomplete. Reject the entire
+        # choice before returning any tool calls or a seemingly final answer.
+        if choice.get("finish_reason") == "length":
+            raise ModelOutputTruncated("Model output reached its token limit")
+        if choice.get("finish_reason") == "content_filter":
+            raise ModelContentFiltered("Model output was filtered by the provider")
+        message = validate_message(choice["message"])
         # DeepSeek thinking-mode tool calls require this provider field to be
         # round-tripped with assistant messages, including across resumed turns.
         return {

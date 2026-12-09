@@ -70,6 +70,27 @@ def register(app):
 
 Set `plugin_modules = ["my_tools"]`; make it importable via your package or `PYTHONPATH`. Plugin modules execute trusted local code.
 
+The built-in `ChatModel` also checks the HTTP choice's `finish_reason` before
+returning a message. `length` raises `evomesh.models.ModelOutputTruncated` and
+`content_filter` raises `ModelContentFiltered`; both subclass
+`InvalidModelResponse`. These are explicit incomplete results according to the
+[Chat Completions protocol](https://developers.openai.com/api/reference/resources/chat).
+Even structurally valid tool calls in that choice do not execute, and partial
+text is not accepted as a completed answer or saved conversation turn. Existing
+history and earlier tool effects remain; this does not roll back earlier actions.
+
+The runtime records distinct model-error types and source provenance without
+provider content in shared observations. Evaluation fails the run's completion
+check, and reflection cannot submit proposals from the rejected choice. The HTTP
+adapter does not automatically retry or request continuation. Configured automatic
+reflection remains a separate review, not a replay of the failed user task.
+Inspect the failure and any previous effects before explicitly starting new work.
+
+For compatibility, missing/null or other finish reasons retain message-validation
+behavior; they are not proof of completeness. Custom model adapters receive no
+HTTP envelope through the `Model` interface and must handle their own provider's
+completion status. Normal messages continue to preserve `reasoning_content`.
+
 ## Durable sessions and memory
 
 ```python

@@ -115,3 +115,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Evaluation requires named tools to complete successfully, distinguishing failed attempts from recovery and gating candidate integration
 - [x] Optional resolved HTTPS links in web text pages, with bounded extraction, snapshot consistency and private source-linked change evidence
 - [x] Single-file sequential batch edits validate all matches and sizes before writing, with snapshot checks and private source-linked failure evidence
+- [x] Reject provider-declared truncated/filtered completions before tool execution or proposal submission, preserving prior effects/history and distinct model-source evidence
