@@ -174,3 +174,150 @@ def test_web_page_bounds_empty_content_and_response_limits(web_response):
     web_response.update(text="payload", media_type="application/json-untrusted")
     with pytest.raises(ValueError, match="Only text"):
         reader.invoke('{"url":"https://example.com"}')
+
+
+def test_opt_in_links_resolve_relative_urls_and_preserve_default_text(web_response):
+    web_response.update(
+        media_type="text/html",
+        text="""<p>Guide</p>
+        <a href="../next?q=1&amp;x=2">Read <b>next</b></a>
+        <a href="https://other.example/path">External</a>
+        <a href="#section">Section</a>""",
+    )
+    reader = web_tool(["example.com"])
+    args = {"url": "https://example.com/docs/start"}
+    plain = json.loads(reader.invoke(json.dumps(args)))
+    assert plain["text"] == "Guide\nRead\nnext\nExternal\nSection"
+    linked = json.loads(reader.invoke(json.dumps({**args, "include_links": True})))
+    assert linked["include_links"] is True
+    assert "[Link: https://example.com/next?q=1&x=2]" in linked["text"]
+    assert "[Link: https://other.example/path]" in linked["text"]
+    assert "[Link: https://example.com/docs/start#section]" in linked["text"]
+    assert linked["sha256"] != plain["sha256"]
+    with pytest.raises(ValueError, match="configured host"):
+        reader.invoke('{"url":"https://other.example/path"}')
+
+
+def test_links_honor_first_valid_https_base(web_response):
+    web_response.update(
+        media_type="text/html",
+        text="""
+        <base href="javascript:ignore"><base href="/manual/">
+        <base href="https://other.example/ignored/">
+        <a href="chapter">Chapter</a>""",
+    )
+    page = json.loads(
+        web_tool(["example.com"]).invoke('{"url":"https://example.com/start","include_links":true}')
+    )
+    assert page["text"] == "Chapter\n[Link: https://example.com/manual/chapter]"
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "javascript:alert(1)",
+        "data:text/plain,secret",
+        "mailto:a@example.com",
+        "http://example.com/",
+        "https://user:pass@example.com/",
+        "https://example.com:8443/",
+        "https://[broken/",
+        "https://example.com/" + "x" * 8192,
+    ],
+)
+def test_ineligible_destinations_are_omitted_but_labels_remain(web_response, href):
+    web_response.update(media_type="text/html", text=f'<a href="{href}">Label</a>')
+    page = json.loads(
+        web_tool(["example.com"]).invoke('{"url":"https://example.com/start","include_links":true}')
+    )
+    assert page["text"] == "Label"
+
+
+def test_link_pages_are_bounded_and_cover_complete_extracted_snapshot(web_response):
+    web_response.update(
+        media_type="text/html",
+        text="".join(
+            f'<a href="/page/{i}?x=&quot;quoted&quot;">中文🙂 {i}</a>' for i in range(600)
+        ),
+    )
+    reader = web_tool(["example.com"])
+    args = {"url": "https://example.com/start", "include_links": True}
+    parts, digest = [], None
+    while True:
+        raw = reader.invoke(json.dumps(args))
+        assert len(raw) <= 18000
+        page = json.loads(raw)
+        assert page["offset"] == len("".join(parts))
+        digest = digest or page["sha256"]
+        assert page["sha256"] == digest
+        parts.append(page["text"])
+        if page["next_offset"] is None:
+            break
+        args.update(offset=page["next_offset"], expected_sha256=digest)
+    content = "".join(parts)
+    assert len(parts) > 1 and content.count("[Link:") == 600
+    assert hashlib.sha256(content.encode()).hexdigest() == digest
+    assert '[Link: https://example.com/page/599?x="quoted"]' in content
+
+
+def test_changed_link_target_records_private_web_evidence(web_response, store, project):
+    reader = web_tool(["example.com"])
+    web_response.update(media_type="text/html", text='<a href="/PRIVATE_OLD">Same label</a>')
+    first = json.loads(
+        reader.invoke('{"url":"https://example.com/PRIVATE_PAGE","include_links":true}')
+    )
+    web_response["text"] = '<a href="/PRIVATE_NEW">Same label</a>'
+
+    class Model:
+        def complete(self, messages, tools):
+            if messages[-1]["role"] == "tool":
+                assert json.loads(messages[-1]["content"])["error"] == "WebPageChanged"
+                return {"role": "assistant", "content": "Restart reading links"}
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "read",
+                        "function": {
+                            "name": "read_web",
+                            "arguments": json.dumps(
+                                {
+                                    "url": first["url"],
+                                    "include_links": True,
+                                    "expected_sha256": first["sha256"],
+                                }
+                            ),
+                        },
+                    }
+                ],
+            }
+
+    agent = Agent(Model(), store, [reader], project=project)
+    assert agent.run("Read synthetic links") == "Restart reading links"
+    assert agent.metrics["tool_errors"] == 1
+    rows = store.observations(project)
+    assert len(rows) == 1
+    detail = json.loads(rows[0]["detail"])
+    assert detail["capability"] == "web"
+    assert detail["source_paths"] == ["src/evomesh/capabilities.py", "src/evomesh/tools.py"]
+    assert "PRIVATE" not in json.dumps(rows)
+
+
+def test_link_expansion_is_bounded_even_for_small_response(web_response):
+    web_response.update(media_type="text/html", text='<a href="item">Label</a>' * 200)
+    url = "https://example.com/" + "x" * 8000 + "/"
+    reader = web_tool(["example.com"])
+    with pytest.raises(ValueError, match="Extracted HTML exceeds"):
+        reader.invoke(json.dumps({"url": url, "include_links": True}))
+    # Opt-in link expansion does not change ordinary extraction.
+    assert json.loads(reader.invoke(json.dumps({"url": url})))["text"].count("Label") == 200
+
+
+def test_unclosed_and_nested_anchors_do_not_drop_destinations(web_response):
+    web_response.update(media_type="text/html", text='<a href="/one">One<a href="/two">Two')
+    page = json.loads(
+        web_tool(["example.com"]).invoke('{"url":"https://example.com/start","include_links":true}')
+    )
+    assert (
+        page["text"] == "One\n[Link: https://example.com/one]\nTwo\n[Link: https://example.com/two]"
+    )

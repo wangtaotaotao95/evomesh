@@ -113,3 +113,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Element-targeted bounded vertical browser scrolling for pages and lazy-loaded nested feeds, with private source-linked failure evidence
 - [x] Per-review source read coverage gates existing-file replacement/deletion, with corrective feedback, atomic proposal rejection and versioned integration tests
 - [x] Evaluation requires named tools to complete successfully, distinguishing failed attempts from recovery and gating candidate integration
+- [x] Optional resolved HTTPS links in web text pages, with bounded extraction, snapshot consistency and private source-linked change evidence

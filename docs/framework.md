@@ -279,3 +279,29 @@ Normal pagination is not a truncation failure. Read failures and stale snapshots
 produce source-linked `web` observations without copying URLs, page text or
 digests into the shared evolution ledger. Private conversation history can still
 contain the requested URL and returned page text.
+
+Set `include_links=true` to retain HTML anchor destinations alongside their labels:
+
+```json
+{"url":"https://example.com/guide","include_links":true,"limit":6000}
+```
+
+Extraction adds `[Link: https://...]` lines, resolving relative destinations against
+the requested URL or the first valid HTTPS `base href` encountered. Only HTTPS
+destinations without credentials, with default/443 ports and at most 8192
+characters are included; other anchors retain their text labels. The extractor
+is a static HTML reader, not a browser DOM. It does not execute JavaScript or
+fetch destinations. Plain text and JSON remain unchanged.
+
+The result echoes `include_links`; keep it unchanged on every continuation, along
+with the URL and expected digest. Link destinations participate in the extracted
+text hash, so a changed target invalidates a snapshot even if its label is the
+same. All text and link lines share the existing JSON-safe character pagination.
+Extracted HTML is capped at 1,000,000 characters, including expanded links, in
+addition to the 1 MB response limit. Excessive expansion fails explicitly.
+
+Discovered links are untrusted page data, not permission to visit another host.
+Cross-host links can be returned, but any follow-up read still requires its host
+in `allowed_hosts` and passes the existing HTTPS/address checks. The option is
+off by default and does not change ordinary text extraction or authorize actions
+described by page content.

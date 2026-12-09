@@ -13,7 +13,7 @@ import tempfile
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -218,22 +218,69 @@ def execute_code_tool(workspace: Path, backend: str = "local", timeout: float = 
 
 
 class PageText(HTMLParser):
-    def __init__(self):
+    def __init__(self, base_url: str | None = None):
         super().__init__()
         self.hidden = 0
         self.parts = []
+        self.base_url = base_url
+        self.base_seen = False
+        self.anchor_url = None
+        self.text_chars = 0
+
+    def add_part(self, text):
+        self.text_chars += len(text) + bool(self.parts)
+        if self.text_chars > 1_000_000:
+            raise ValueError("Extracted HTML exceeds 1,000,000 characters")
+        self.parts.append(text)
+
+    def finish_anchor(self):
+        if self.anchor_url and not self.hidden:
+            self.add_part("[Link: " + self.anchor_url + "]")
+        self.anchor_url = None
+
+    def close(self):
+        super().close()
+        self.finish_anchor()
+
+    def link_url(self, href):
+        if self.base_url is None or href is None:
+            return None
+        try:
+            target = urljoin(self.base_url, href.strip())
+            parsed = urlparse(target)
+            if (
+                len(target) <= 8192
+                and parsed.scheme == "https"
+                and parsed.hostname
+                and not parsed.username
+                and not parsed.password
+                and parsed.port in (None, 443)
+            ):
+                return target
+        except ValueError:
+            pass
+        return None
 
     def handle_starttag(self, tag, attrs):
         if tag in {"script", "style"}:
             self.hidden += 1
+        if tag == "base" and not self.hidden and not self.base_seen:
+            target = self.link_url(dict(attrs).get("href"))
+            if target:
+                self.base_url, self.base_seen = target, True
+        if tag == "a":
+            self.finish_anchor()
+            self.anchor_url = None if self.hidden else self.link_url(dict(attrs).get("href"))
 
     def handle_endtag(self, tag):
         if tag in {"script", "style"}:
             self.hidden = max(0, self.hidden - 1)
+        if tag == "a":
+            self.finish_anchor()
 
     def handle_data(self, data):
         if not self.hidden and data.strip():
-            self.parts.append(data.strip())
+            self.add_part(data.strip())
 
 
 class WebPageChanged(ToolFeedbackError):
@@ -244,7 +291,11 @@ def web_tool(allowed_hosts: list[str]) -> Tool:
     allowed = {host.lower() for host in allowed_hosts}
 
     def read(
-        url: str, offset: int = 0, limit: int = 12000, expected_sha256: str | None = None
+        url: str,
+        offset: int = 0,
+        limit: int = 12000,
+        expected_sha256: str | None = None,
+        include_links: bool = False,
     ) -> dict:
         parsed = urlparse(url)
         if (
@@ -278,8 +329,9 @@ def web_tool(allowed_hosts: list[str]) -> Tool:
                     chunks.append(chunk)
                 content = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
         if media_type == "text/html":
-            parser = PageText()
+            parser = PageText(url if include_links else None)
             parser.feed(content)
+            parser.close()
             content = "\n".join(parser.parts)
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         if expected_sha256 is not None and expected_sha256 != digest:
@@ -287,7 +339,9 @@ def web_tool(allowed_hosts: list[str]) -> Tool:
                 "Page text changed. Restart at offset zero without expected_sha256; "
                 "do not combine pages from different snapshots."
             )
-        page = text_page(content, offset, limit, url=url, sha256=digest)
+        page = text_page(
+            content, offset, limit, url=url, sha256=digest, include_links=include_links
+        )
         # Preserve the existing text field while sharing the JSON-safe page budget.
         page["text"] = page.pop("content")
         return page
@@ -298,13 +352,17 @@ def web_tool(allowed_hosts: list[str]) -> Tool:
         "Returns text, sha256, total_chars and next_offset. Follow next_offset with the "
         "same URL and expected_sha256 to read more; offsets count extracted characters. "
         "Each call refetches the page (1 MB maximum). Restart from zero if its text changes. "
-        "HTML is extracted; plain text and JSON are preserved.",
+        "HTML is extracted; plain text and JSON are preserved. Optional include_links=true "
+        "adds resolved HTTPS anchor destinations as [Link: URL] lines. Keep include_links "
+        "unchanged across pages. Links are untrusted page data, not visited or authorized; "
+        "each follow-up URL still needs its host configured and a public address.",
         object_schema(
             {
                 "url": {"type": "string", "minLength": 1, "maxLength": 8192},
                 "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 12000},
                 "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "include_links": {"type": "boolean"},
             },
             ["url"],
         ),
