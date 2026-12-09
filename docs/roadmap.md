@@ -114,3 +114,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Per-review source read coverage gates existing-file replacement/deletion, with corrective feedback, atomic proposal rejection and versioned integration tests
 - [x] Evaluation requires named tools to complete successfully, distinguishing failed attempts from recovery and gating candidate integration
 - [x] Optional resolved HTTPS links in web text pages, with bounded extraction, snapshot consistency and private source-linked change evidence
+- [x] Single-file sequential batch edits validate all matches and sizes before writing, with snapshot checks and private source-linked failure evidence

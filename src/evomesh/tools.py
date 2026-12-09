@@ -270,14 +270,33 @@ def workspace_tools(root: Path) -> list[Tool]:
             end = offset + (end - offset) // 2
 
     def edit_file(path: str, old: str, new: str, expected_sha256: str | None = None) -> str:
+        return edit_file_batch(path, [{"old": old, "new": new}], expected_sha256)
+
+    def edit_file_batch(path: str, edits: list[dict], expected_sha256: str | None = None) -> str:
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 64:
+            raise ValueError("Provide 1–64 exact edits")
+        for edit in edits:
+            if (
+                not isinstance(edit, dict)
+                or set(edit) != {"old", "new"}
+                or not isinstance(edit["old"], str)
+                or not isinstance(edit["new"], str)
+                or "\0" in edit["new"]
+            ):
+                raise ValueError("Each edit requires old and new UTF-8 text without NUL")
         raw = read_bytes(path)
         if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
             raise FileVersionChanged("File changed; read it again before editing")
         content = raw.decode("utf-8")
-        start = content.find(old)
-        if not old or start < 0 or content.find(old, start + 1) >= 0:
-            raise ValueError("Expected exactly one match; read the file before editing")
-        return write_file(path, content.replace(old, new, 1))
+        for edit in edits:
+            old, new = edit["old"], edit["new"]
+            start = content.find(old)
+            if not old or start < 0 or content.find(old, start + 1) >= 0:
+                raise ValueError("Expected exactly one match; read the file before editing")
+            content = content.replace(old, new, 1)
+            if len(content.encode("utf-8")) > 100_000:
+                raise ValueError("File exceeds 100 KB")
+        return write_file(path, content)
 
     def search_files(query: str, path: str = ".", offset: int = 0, limit: int = 100) -> dict:
         import os
@@ -458,6 +477,35 @@ def workspace_tools(root: Path) -> list[Tool]:
                 ["path", "old", "new"],
             ),
             edit_file,
+            source_paths=("src/evomesh/tools.py",),
+        ),
+        Tool(
+            "edit_file_batch",
+            "Apply 1–64 sequential exact old/new replacements to one workspace UTF-8 file. "
+            "Each old must match exactly once (overlapping matches count), against the result "
+            "of earlier edits. All matches and size checks finish before one write; validation "
+            "failure writes nothing. Preserves other characters and line endings. Optional "
+            "expected_sha256 checks the initial read snapshot. Not a multi-writer lock, "
+            "multi-file transaction or crash-atomic write; coordinate concurrent writers.",
+            object_schema(
+                {
+                    "path": {"type": "string"},
+                    "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "items": object_schema(
+                            {
+                                "old": {"type": "string", "minLength": 1, "maxLength": 100000},
+                                "new": {"type": "string", "maxLength": 100000},
+                            }
+                        ),
+                    },
+                    "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                },
+                ["path", "edits"],
+            ),
+            edit_file_batch,
             source_paths=("src/evomesh/tools.py",),
         ),
         Tool(

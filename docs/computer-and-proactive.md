@@ -74,6 +74,7 @@ supervisor can report/restart it. `app.evolve_once()` remains the one-cycle API.
 | `read_file_chunk` | Bounded UTF-8 pages with character offsets and optional SHA-256 version checks |
 | `search_files` | Literal substring search in a file/directory, bounded pages with path/line citations; at most 1,000 files per call |
 | `edit_file` | Preserve UTF-8 text and line endings; reject overlapping/ambiguous matches; optional snapshot digest |
+| `edit_file_batch` | Validate 1–64 sequential exact replacements in one file before writing; optional snapshot digest |
 
 Both execution tools accept `cwd`, an existing directory relative to the configured
 workspace, defaulting to `"."`. For example, `terminal` can receive
@@ -283,8 +284,33 @@ occurrences count as ambiguous (`aa` occurs twice in `aaa`), so include more con
 to make the match unique. Missing/ambiguous matches, invalid UTF-8, NUL bytes and
 edits that would exceed 100 KB are rejected before writing.
 
+`edit_file_batch` applies 1–64 exact replacements to a single file in one call:
+
+```json
+{
+  "path": "settings.py",
+  "edits": [
+    {"old": "timeout = 5", "new": "timeout = 10"},
+    {"old": "attempts = 1", "new": "attempts = 2"}
+  ],
+  "expected_sha256": "<sha256 from the prior read>"
+}
+```
+
+Edits run in array order against the in-memory result of previous edits, so a later
+match can depend on text inserted earlier. Every `old` must occur exactly once,
+including overlapping occurrences; `new` can be empty to delete that fragment.
+Each intermediate result must remain valid UTF-8 text without NUL and within
+100,000 bytes. All replacements are checked before opening the destination for
+writing: a later missing/ambiguous match or size failure leaves the file unchanged.
+One write follows successful validation. This is not a crash-atomic filesystem
+transaction or a multi-file edit. An I/O failure during that write can still leave
+a partial file; concurrent writers need external coordination. Both `AgentApp`
+and `workspace_tools(root)` expose the batch tool, and failures retain the same
+private, source-linked evolution evidence as single edits.
+
 For an edit based on a prior read, pass the `sha256` returned by `read_file_chunk`
-as `expected_sha256` to `edit_file`. A changed file raises `FileVersionChanged`
+as `expected_sha256` to `edit_file` or `edit_file_batch`. A changed file raises `FileVersionChanged`
 even if the targeted fragment is still present; reread and reconsider the edit.
 Existing calls without the digest remain supported. This is a check against the
 bytes read at edit start, not an atomic filesystem compare-and-swap or distributed
