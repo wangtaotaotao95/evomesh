@@ -146,6 +146,19 @@ def test_docker_terminal_has_readonly_workspace_and_nonroot_user(tmp_path):
         pytest.skip("Enable EVOMESH_TEST_DOCKER with a running Docker engine")
     tmp_path.chmod(0o755)
     (tmp_path / "note.txt").write_text("fixture")
+    # Python progress must not remain buffered when the interpreter exits abruptly.
+    abrupt = json.loads(
+        execute_code_tool(tmp_path, backend="docker").invoke(
+            json.dumps(
+                {
+                    "code": "import os, sys; print('before', end=''); "
+                    "sys.stderr.write('after'); os._exit(7)"
+                }
+            )
+        )
+    )
+    assert abrupt["exit_code"] == 7 and abrupt["output"] == "beforeafter"
+    assert abrupt["output_bytes"] == len(b"beforeafter")
     result = json.loads(
         terminal_tool(tmp_path, backend="docker").invoke(
             json.dumps(

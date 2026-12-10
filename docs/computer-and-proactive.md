@@ -68,7 +68,7 @@ supervisor can report/restart it. `app.evolve_once()` remains the one-cycle API.
 | Tool | Behavior |
 |---|---|
 | `terminal` | Explicit argv, optional workspace-relative `cwd`, no implicit shell; bounded output; timeout kills process group |
-| `execute_code` | One-shot Python (`-I`) or local Node.js; optional `cwd`; same backend/timeout as terminal |
+| `execute_code` | One-shot Python (`-I -u`) or local Node.js; optional `cwd`; same backend/timeout as terminal |
 | `browser` | `open`, `snapshot`, `click`, `hover`, `scroll`, `fill`, `press`, `select`, `check`, `wait`, `back`, `screenshot`; inspect snapshots to choose CSS selectors |
 | `list_files_page` | Paginated directory names with listing digest checks; directories end in `/` |
 | `read_file_chunk` | Bounded UTF-8 pages with character offsets and optional SHA-256 version checks |
@@ -132,6 +132,16 @@ that deliberately leave the group are outside this cleanup contract; local
 execution remains trusted host execution, not process isolation. Docker cleanup
 also removes the named container. These guarantees use POSIX process groups and
 pipe selectors (Linux/macOS), not a Windows terminal backend.
+
+Python `execute_code` uses `-I -u` in both local and Docker backends: isolated
+interpreter settings plus unbuffered stdout/stderr. Ordinary `print()` and
+`sys.stdout.write()` output can therefore reach capture before a timeout or abrupt
+exit, without requiring the generated program to add `flush=True`. Sequential
+stdout/stderr writes from the same Python thread retain their write order in the
+merged pipe. Existing bounded tails, byte counts and JSON budgets still apply.
+This does not flush a program's own extra buffers or provide live UI streaming;
+results are returned when the one-shot call finishes. Arbitrary `terminal` argv
+and JavaScript keep their own buffering behavior.
 
 On timeout, `terminal` and `execute_code` give the assistant an `ExecutionTimeout`
 error with a bounded diagnostic tail in `feedback`, `timeout_seconds`, and

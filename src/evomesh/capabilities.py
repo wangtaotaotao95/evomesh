@@ -181,7 +181,7 @@ def execute_code_tool(workspace: Path, backend: str = "local", timeout: float = 
 
     def execute(code: str, language: str = "python", cwd: str = ".", stdin: str = "") -> dict:
         if language == "python":
-            argv = [sys.executable if backend == "local" else "python", "-I", "-c", code]
+            argv = [sys.executable if backend == "local" else "python", "-I", "-u", "-c", code]
         elif language == "javascript" and backend == "local":
             argv = ["node", "-e", code]
         else:
@@ -191,6 +191,7 @@ def execute_code_tool(workspace: Path, backend: str = "local", timeout: float = 
     return Tool(
         "execute_code",
         "Execute a one-shot Python or JavaScript program; print results. "
+        "Python uses unbuffered stdout/stderr for partial diagnostics. "
         "Returns exit_code, output tail, output_bytes and truncated; narrow printed output "
         "if truncated. Timeouts provide partial diagnostic feedback; inspect earlier effects "
         "before retrying. "

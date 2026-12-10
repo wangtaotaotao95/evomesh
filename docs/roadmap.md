@@ -116,3 +116,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Optional resolved HTTPS links in web text pages, with bounded extraction, snapshot consistency and private source-linked change evidence
 - [x] Single-file sequential batch edits validate all matches and sizes before writing, with snapshot checks and private source-linked failure evidence
 - [x] Reject provider-declared truncated/filtered completions before tool execution or proposal submission, preserving prior effects/history and distinct model-source evidence
+- [x] Unbuffered Python execution preserves pre-timeout and abrupt-exit diagnostics in local/Docker tools, with private source-linked feedback
