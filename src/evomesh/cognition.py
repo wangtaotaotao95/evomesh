@@ -208,15 +208,20 @@ class CognitionStore:
             self.state.project, self.state.owner, hashlib.sha256(normalized.encode()).hexdigest()
         )
         lines, chunks, current, start, end = content.splitlines(), [], [], 1, 1
+        current_size = 0
         for number, line in enumerate(lines, 1):
             # Bound both normal paragraphs and single very long lines; preserve line citations.
             for offset in range(0, max(1, len(line)), 1800):
                 piece = line[offset : offset + 1800]
-                if current and sum(len(s) for s in current) + len(piece) > 2000:
+                # Count the separator as well as text, including empty lines.
+                # Keeping a running size avoids quadratic scans of blank-heavy files.
+                if current and current_size + 1 + len(piece) > 2000:
                     chunks.append(
                         {"start_line": start, "end_line": end, "text": "\n".join(current)}
                     )
                     current, start = [], number
+                    current_size = 0
+                current_size += len(piece) + bool(current)
                 current.append(piece)
                 end = number
         if current:

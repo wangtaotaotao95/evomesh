@@ -31,6 +31,14 @@ CLI: `plan list`, `plan show SESSION`, `plan set SESSION TITLE STEP... --version
 
 Search scans the latest 200 indexed documents for the configured owner, ranks chunks by overlapping lowercase Latin words/individual Chinese characters and returns up to 10 matches (default 5), with path, start/end lines, source digest and text. This is simple lexical retrieval, not vector embeddings or a semantic relevance guarantee. Each result's source must still exist inside the current workspace and match its indexed digest; changed, removed, inaccessible or retargeted files are excluded until reindexed.
 
+Newly indexed chunks contain at most 2,000 text characters, including normalized
+newline separators. Blank lines count toward that budget; long source lines are
+split into pieces of at most 1,800 characters with their original line citations.
+The source digest still hashes the exact file bytes, including CRLF. Reindex
+existing documents to apply corrected chunk boundaries; stored indexes are not
+automatically rewritten. The character budget is not a token or serialized JSON
+budget, and combined tool results remain subject to normal output/context limits.
+
 ```bash
 evomesh knowledge index notes/project.md
 evomesh knowledge search '全域进化'
