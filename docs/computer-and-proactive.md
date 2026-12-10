@@ -136,9 +136,11 @@ pipe selectors (Linux/macOS), not a Windows terminal backend.
 Python `execute_code` uses `-I -u` in both local and Docker backends: isolated
 interpreter settings plus unbuffered stdout/stderr. Ordinary `print()` and
 `sys.stdout.write()` output can therefore reach capture before a timeout or abrupt
-exit, without requiring the generated program to add `flush=True`. Sequential
-stdout/stderr writes from the same Python thread retain their write order in the
-merged pipe. Existing bounded tails, byte counts and JSON budgets still apply.
+exit, without requiring the generated program to add `flush=True`. In the local
+backend, sequential stdout/stderr writes from the same Python thread retain
+their write order in the merged pipe. Docker transports the streams separately,
+so cross-stream arrival order can differ even with unbuffered Python. Existing
+bounded tails, byte counts and JSON budgets still apply.
 This does not flush a program's own extra buffers or provide live UI streaming;
 results are returned when the one-shot call finishes. Arbitrary `terminal` argv
 and JavaScript keep their own buffering behavior.

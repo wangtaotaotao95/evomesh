@@ -157,7 +157,9 @@ def test_docker_terminal_has_readonly_workspace_and_nonroot_user(tmp_path):
             )
         )
     )
-    assert abrupt["exit_code"] == 7 and abrupt["output"] == "beforeafter"
+    assert abrupt["exit_code"] == 7
+    # Docker transports stdout/stderr separately: preserve both, not cross-stream order.
+    assert abrupt["output"] in {"beforeafter", "afterbefore"}
     assert abrupt["output_bytes"] == len(b"beforeafter")
     result = json.loads(
         terminal_tool(tmp_path, backend="docker").invoke(
