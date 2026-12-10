@@ -252,7 +252,7 @@ matching lines to skip) and `limit` (1–100 results, default 100). Results reta
 the existing `matches` and `truncated` fields, adding `next_offset`,
 `scan_limit_reached`, `scanned_files` and `skipped_files`. The complete JSON page
 fits within 18,000 characters, including escaping. Follow `next_offset` with the
-same query/path; fewer than `limit` results may be returned to fit the budget.
+same query/path/glob; fewer than `limit` results may be returned to fit the budget.
 Each citation keeps its workspace-relative path, line number and up to 500
 characters of text around the first literal match on that line. Short lines keep
 `path`, `line`, `text` and `sha256` fields. Long lines additionally report `column`
@@ -269,13 +269,26 @@ indicates another result page or the scan ceiling. Excerpt clipping alone is not
 an output-limit observation because the complete file remains available through
 file reading. This applies equally to assistant calls and `workspace_tools` users.
 
+Optional `glob` (1–512 characters) filters workspace-relative POSIX file paths
+before reads and the 1,000-file quota. For example,
+`search_files(query="TODO", glob="*.py")` includes Python files at any depth;
+`glob="src/*.py"` narrows to Python files under `src/`. Patterns remain relative
+to the workspace even when `path` selects a subdirectory or a single file.
+Matching is case-sensitive on every platform: `*` matches any characters,
+`?` one character (both can match `/`), and `[ab]`/`[!ab]` character sets.
+`**` has no special recursive meaning; brace expansion and gitignore rules are
+not supported. Omit `glob` for the previous unfiltered behavior. Excluded files
+are neither read nor counted in `scanned_files`/`skipped_files`; a nonmatching
+explicit file produces an empty result. Filtering does not bypass path/privacy
+checks or bound directory enumeration, and is not a filesystem isolation policy.
+
 Each call rescans in deterministic directory/file order, examining at most 1,000
-candidate files. Hidden entries and directory symlinks are excluded from recursive
+matching candidate files. Hidden entries and directory symlinks are excluded from recursive
 discovery; explicit paths still use the workspace/private-metadata checks. Reads
 are bounded to 100 KB and skip binary, invalid UTF-8, oversized or unreadable files,
 counting them in `skipped_files`. Missing or unsupported search roots raise an error.
 If `scan_limit_reached=true`, `next_offset` is null and `truncated=true`: narrow
-the path rather than interpreting empty results as a complete negative search.
+the path or glob rather than interpreting empty results as a complete negative search.
 The scan ceiling produces source-linked truncation evidence; ordinary pagination
 does not count as lost output. The personal assistant and `workspace_tools(root)`
 framework API share this behavior.

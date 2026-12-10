@@ -113,8 +113,9 @@ def test_invalid_pagination_arguments(tmp_path, arguments):
         search(tmp_path).invoke(json.dumps({"query": "needle", **arguments}))
 
 
+@pytest.mark.parametrize("narrow_by", ["path", "glob"])
 def test_scan_limit_can_be_narrowed_and_records_private_evolution_evidence(
-    tmp_path, store, project
+    tmp_path, store, project, narrow_by
 ):
     for number in range(1000):
         (tmp_path / f"{number:04}.txt").write_text("unrelated")
@@ -145,7 +146,9 @@ def test_scan_limit_can_be_narrowed_and_records_private_evolution_evidence(
                 ]
                 assert not page["scan_limit_reached"] and page["next_offset"] is None
                 return {"role": "assistant", "content": "Found after narrowing the search"}
-            args = {"query": "PRIVATE_NEEDLE", "path": "." if self.step == 1 else "private-folder"}
+            args = {"query": "PRIVATE_NEEDLE"}
+            if self.step > 1:
+                args[narrow_by] = "private-folder" if narrow_by == "path" else "private-folder/*"
             return {
                 "role": "assistant",
                 "tool_calls": [

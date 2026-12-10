@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import math
@@ -298,11 +299,17 @@ def workspace_tools(root: Path) -> list[Tool]:
                 raise ValueError("File exceeds 100 KB")
         return write_file(path, content)
 
-    def search_files(query: str, path: str = ".", offset: int = 0, limit: int = 100) -> dict:
+    def search_files(
+        query: str, path: str = ".", offset: int = 0, limit: int = 100, glob: str | None = None
+    ) -> dict:
         import os
 
         if not query:
             raise ValueError("Search query must not be empty")
+        if glob is not None and (
+            not isinstance(glob, str) or not 1 <= len(glob) <= 512 or "\0" in glob
+        ):
+            raise ValueError("glob must contain 1–512 characters without NUL")
         if type(offset) is not int or not 0 <= offset <= 100_000_000:
             raise ValueError("Offset must be an integer in 0–100,000,000")
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -338,10 +345,13 @@ def workspace_tools(root: Path) -> list[Tool]:
             }
 
         for candidate in candidates():
+            relative = candidate.relative_to(root).as_posix()
+            # Filter before the read quota so unrelated data cannot hide source files.
+            if glob is not None and not fnmatch.fnmatchcase(relative, glob):
+                continue
             if scanned >= 1000:
                 return result(scan_limit_reached=True)
             scanned += 1
-            relative = str(candidate.relative_to(root))
             try:
                 file = resolve(relative)
                 if not file.is_file():
@@ -511,9 +521,12 @@ def workspace_tools(root: Path) -> list[Tool]:
         Tool(
             "search_files",
             "Search a workspace file or directory by literal substring. Returns file/line "
-            "evidence in bounded pages; follow next_offset with the same query/path. Offsets "
-            "count matching lines. Each call rescans up to 1,000 files; if scan_limit_reached, "
-            "narrow path instead of claiming no matches. Files may change between pages. "
+            "evidence in bounded pages; follow next_offset with the same query/path/glob. "
+            "Optional glob filters workspace-relative POSIX paths before the 1,000-file quota. "
+            "It is case-sensitive: *.py includes nested Python files, src/* limits paths; "
+            "* and ? can match slashes, [] matches character sets, ** has no special meaning. "
+            "Offsets count matching lines. If scan_limit_reached, narrow path or glob instead "
+            "of claiming no matches. Files may change between pages. "
             "skipped_files counts unreadable, binary or oversized files. Text previews use "
             "up to 500 characters around the first match. Long lines add column (1-based), "
             "match_chars, text_offset (0-based within the line), line_chars and text_truncated. "
@@ -525,6 +538,7 @@ def workspace_tools(root: Path) -> list[Tool]:
                 {
                     "query": {"type": "string", "minLength": 1},
                     "path": {"type": "string"},
+                    "glob": {"type": "string", "minLength": 1, "maxLength": 512},
                     "offset": {"type": "integer", "minimum": 0, "maximum": 100_000_000},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                 },
