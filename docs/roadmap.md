@@ -119,3 +119,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Unbuffered Python execution preserves pre-timeout and abrupt-exit diagnostics in local/Docker tools, with private source-linked feedback
 - [x] Knowledge chunk budgets include newline separators, bounding blank-heavy retrieval without quadratic size scans while retaining source digests and line citations
 - [x] Optional workspace path-pattern filtering before file-search reads/quotas, with stable pagination semantics, source digests and private source-linked recovery evidence
+- [x] Browser waits can require visible status text under a shared deadline, with real Chromium checks and private source-linked timeout evidence

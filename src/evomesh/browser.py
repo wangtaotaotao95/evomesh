@@ -7,6 +7,7 @@ import json
 import math
 import os
 import socket
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -146,6 +147,13 @@ class BrowserSession:
                 "detached",
             }:
                 raise ValueError("Wait state must be visible, hidden, attached or detached")
+            if text is not None and (
+                state != "visible"
+                or not isinstance(text, str)
+                or not text.strip()
+                or len(text) > 8000
+            ):
+                raise ValueError("Wait text requires visible state and 1–8000 nonblank characters")
         if action == "fill" and text is None:
             raise ValueError("Text is required")
         if action == "press" and (not isinstance(key, str) or not 1 <= len(key) <= 100):
@@ -187,7 +195,22 @@ class BrowserSession:
             else:
                 self.page.locator(selector).select_option(label=labels)
         elif action == "wait":
-            self.page.locator(selector).wait_for(state=state)
+            target = self.page.locator(selector)
+            deadline = time.monotonic() + self.timeout
+            target.wait_for(state=state, timeout=self.timeout * 1000 if text is not None else None)
+            if text is not None:
+                from playwright.sync_api import expect
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Browser text wait timed out")
+                try:
+                    expect(target).to_contain_text(
+                        text, use_inner_text=True, ignore_case=False, timeout=remaining * 1000
+                    )
+                except AssertionError:
+                    # Keep page text and expected strings out of exception diagnostics.
+                    raise TimeoutError("Browser text wait timed out") from None
         elif action == "back":
             self.page.go_back(wait_until="domcontentloaded")
         elif action not in {"snapshot", "screenshot"}:
@@ -264,6 +287,9 @@ def browser_tool(session_factory) -> Tool:
         "select targets native HTML select controls using exactly one of values or labels "
         "(arrays; [] clears selection). wait needs selector and optional state: visible (default), "
         "hidden, attached or detached; waits up to the session timeout then returns a snapshot. "
+        "With visible state, optional text waits for a case-sensitive substring of innerText "
+        "(1–8000 nonblank characters; whitespace normalized, no regex). Visibility and text "
+        "share one wait deadline. Text waits do not check input values. "
         "Use it for asynchronous results or loading indicators after an action. "
         "Snapshots report truncated, truncated_fields and original_chars. If text or snapshot is "
         "clipped, use snapshot with a selector to read a smaller element; "

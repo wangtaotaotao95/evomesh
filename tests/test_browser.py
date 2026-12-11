@@ -413,10 +413,12 @@ def async_browser_page(monkeypatch):
         self.context.route(
             "https://example.com/**",
             lambda route: route.fulfill(
-                content_type="text/html",
+                content_type="text/html; charset=utf-8",
                 body="""<title>Async fixture</title>
                 <div id="result" hidden>Ready</div><div id="loading">Loading</div>
                 <div id="pending">Pending</div><p id="status">Idle</p>
+                <p id="normalized">Ready <span>中文</span>   completed [1].</p>
+                <p id="hidden-text">Visible<span hidden>PRIVATE_HIDDEN</span></p>
                 <button onclick="setTimeout(() => {
                   document.querySelector('#result').hidden = false;
                   document.querySelector('#loading').hidden = true;
@@ -450,6 +452,146 @@ def test_chromium_wait_for_async_page(tmp_path, async_browser_page, selector, st
         assert "Loading" not in result["text"] and "Pending" not in result["text"]
         # Already satisfied conditions return a fresh snapshot too.
         assert session.operate("wait", selector=selector, state=state) == result
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"text": ""},
+        {"text": " \n\t"},
+        {"text": "x" * 8001},
+        {"text": 1},
+        {"text": []},
+        {"text": "Ready", "state": "hidden"},
+        {"text": "Ready", "state": "attached"},
+        {"text": "Ready", "state": "detached"},
+    ],
+)
+def test_wait_text_arguments_rejected_before_browser_start(tmp_path, arguments):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        with pytest.raises(ValueError, match="Wait text"):
+            session.operate("wait", selector="#status", **arguments)
+        assert session.page is None and session.driver is None
+
+
+@pytest.mark.parametrize("elapsed", [0.75, 1.1])
+def test_wait_text_shares_visibility_deadline(tmp_path, monkeypatch, elapsed):
+    from types import SimpleNamespace
+
+    api = pytest.importorskip("playwright.sync_api")
+    now, timeouts = [10.0], []
+
+    class Target:
+        def wait_for(self, **kwargs):
+            assert kwargs == {"state": "visible", "timeout": 1000}
+            now[0] += elapsed
+
+        def to_contain_text(self, text, **kwargs):
+            timeouts.append(kwargs["timeout"])
+
+    target = Target()
+    monkeypatch.setattr("evomesh.browser.time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(api, "expect", lambda locator: target)
+    monkeypatch.setattr(
+        BrowserSession,
+        "_snapshot",
+        lambda *args: {"url": "https://example.com", "title": "", "snapshot": "", "text": "Ready"},
+    )
+    with BrowserSession(tmp_path, ["example.com"], timeout=1) as session:
+        session.page = SimpleNamespace(locator=lambda selector: target)
+        if elapsed > 1:
+            with pytest.raises(TimeoutError):
+                session.operate("wait", selector="#status", text="Ready")
+            assert timeouts == []  # Never pass zero (unlimited) to the assertion.
+        else:
+            assert session.operate("wait", selector="#status", text="Ready")["text"] == "Ready"
+            assert timeouts == [250]
+
+
+def test_chromium_wait_text_retries_existing_element_and_normalizes_whitespace(
+    tmp_path, async_browser_page
+):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        tool = browser_tool(lambda: session)
+        session.operate("open", url="https://example.com/")
+        assert "Idle" in session.operate("snapshot", selector="#status")["text"]
+        session.operate("click", selector="button")
+        result = json.loads(
+            tool.invoke('{"action":"wait","selector":"#status","text":"Completed"}')
+        )
+        assert "Completed" in result["text"] and "Idle" not in result["text"]
+        assert not result["truncated"]
+        # Already satisfied conditions still return a fresh, bounded snapshot.
+        assert session.operate("wait", selector="#status", text="Completed") == result
+        assert (
+            session.operate("wait", selector="#normalized", text="Ready \n 中文\tcompleted [1].")[
+                "title"
+            ]
+            == "Async fixture"
+        )
+
+
+@pytest.mark.parametrize(
+    "selector,text",
+    [("#status", "idle"), ("#hidden-text", "PRIVATE_HIDDEN"), ("#normalized", "[0-9]")],
+)
+def test_chromium_wait_text_timeout_has_no_private_diagnostics(
+    tmp_path, async_browser_page, selector, text
+):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/")
+        session.timeout = 0.2
+        with pytest.raises(TimeoutError, match="Browser text wait timed out") as caught:
+            session.operate("wait", selector=selector, text=text)
+        assert "PRIVATE" not in str(caught.value)
+        assert session.operate("snapshot")["title"] == "Async fixture"
+
+
+def test_chromium_wait_text_timeout_evolution_evidence(
+    store, project, tmp_path, async_browser_page
+):
+    class Model:
+        def complete(self, messages, tools):
+            if messages[-1]["role"] == "tool":
+                assert json.loads(messages[-1]["content"])["error"] == "TimeoutError"
+                return {"role": "assistant", "content": "Inspect status before proceeding"}
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "wait-text",
+                        "type": "function",
+                        "function": {
+                            "name": "browser",
+                            "arguments": json.dumps(
+                                {
+                                    "action": "wait",
+                                    "selector": "#status",
+                                    "text": "PRIVATE_EXPECTED",
+                                }
+                            ),
+                        },
+                    }
+                ],
+            }
+
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/")
+        session.timeout = 0.2
+        with AgentApp(
+            Config(project=project, workspace=tmp_path), store=store, model=Model()
+        ) as app:
+            app.register(browser_tool(lambda: session))
+            assert app.run("Synthetic text wait") == "Inspect status before proceeding"
+            assert app.last_run_metrics["tool_errors"] == 1
+            assert app.last_run_metrics["tool_calls"] == 1
+            assert "PRIVATE" not in json.dumps(app.learning.list())
+    rows = store.observations(project)
+    assert len(rows) == 1 and rows[0]["kind"] == "tool_error"
+    detail = json.loads(rows[0]["detail"])
+    assert detail["capability"] == "browser" and detail["error"] == "TimeoutError"
+    assert detail["source_paths"] == ["src/evomesh/browser.py"]
+    assert "PRIVATE" not in json.dumps(rows)
 
 
 def test_chromium_wait_timeout_evolution_evidence(store, project, tmp_path, async_browser_page):

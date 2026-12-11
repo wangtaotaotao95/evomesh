@@ -481,6 +481,24 @@ absence. These follow [Playwright locator wait semantics](https://playwright.dev
 {"action": "wait", "selector": "#loading", "state": "hidden"}
 ```
 
+For an element that is already visible but whose contents change asynchronously,
+provide optional `text` with `state="visible"` (or omit state):
+
+```json
+{"action": "wait", "selector": "#status", "text": "Completed"}
+```
+
+This first waits for visibility, then for a case-sensitive substring of the
+element's `innerText`. Both stages share the session's wait deadline. Text must
+contain 1–8,000 characters and cannot be blank; combining it with hidden,
+attached or detached state is rejected before browser startup. Matching uses
+[Playwright text assertions](https://playwright.dev/python/docs/api/class-locatorassertions#locator-assertions-to-contain-text):
+whitespace and line breaks are normalized, and the string is literal, not a
+regular expression. Hidden descendants do not supply visible inner text. This
+does not check input values, network idleness, or business success; inspect the
+returned snapshot. Visibility and text are successive checks, not an atomic
+guarantee that the page will remain unchanged.
+
 A successful wait returns a fresh page snapshot; an already satisfied condition
 returns immediately. Waiting does not repeat the preceding click or submission.
 Each wait uses the session's operation timeout (15 seconds by default); framework
@@ -489,9 +507,9 @@ and call `session.operate("wait", selector="#results")`. This timeout bounds the
 condition wait, not the combined wait and subsequent snapshot. An unmet condition
 raises `TimeoutError` and leaves the session usable; AgentApp records a tool error
 with browser source provenance in the shared SQL evolution ledger, without the
-selector or page content. A hidden/absent indicator alone does not prove an
-operation succeeded; inspect the resulting page. This is element-state waiting,
-not a general network-idle or text-matching API.
+selector, expected text or page content. A hidden/absent indicator alone does not
+prove an operation succeeded; inspect the resulting page. Text-condition timeout
+diagnostics contain only a generic error, not the assertion's page-text dump.
 
 Pages can execute JavaScript. DNS preflight is not an egress firewall; deploy inside
 an appropriate network/container boundary when browsing untrusted pages. Browser
