@@ -337,7 +337,8 @@ class Integrator:
                                 path.parent.mkdir(parents=True, exist_ok=True)
                                 path.write_text(change["content"], encoding="utf-8")
                         paths = [c["path"] for c in changes]
-                        git(work, "add", "--", *paths)
+                        # Proposal paths are exact names, never Git pathspec expressions.
+                        git(work, "--literal-pathspecs", "add", "--", *paths)
                         tree = git(work, "write-tree")
                         report = self._validate(work, guard=guard)
                         git(work, "add", "-u")

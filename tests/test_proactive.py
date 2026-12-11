@@ -96,6 +96,63 @@ def test_proactive_no_failures_records_finding_and_integrates(store, project, tm
     assert "token" not in ProactiveEvolution(app).status()
 
 
+def test_proactive_literal_source_creation_preserves_evidence_and_publishes_file(
+    store, project, tmp_path
+):
+    name = ":(literal)tool.py"
+    content = "def helper():\n    return 2\n"
+    app = application(
+        store,
+        project,
+        tmp_path,
+        evolution_checks=[
+            [
+                sys.executable,
+                "-c",
+                f"from pathlib import Path; assert Path({name!r}).read_text() == {content!r}",
+            ]
+        ],
+    )
+    base = revision(app.config.repo)
+
+    class Model:
+        step = 0
+
+        def complete(self, messages, tools):
+            self.step += 1
+            if self.step == 1:
+                return call("read_source", path="tool.py")
+            if self.step == 2:
+                return call(
+                    "record_finding", detail="Inspected tool lacks a helper", paths=["tool.py"]
+                )
+            if self.step == 3:
+                return call(
+                    "propose_evolution",
+                    target="code",
+                    rationale="Add a synthetic helper",
+                    observation_ids=[messages[-1]["content"]],
+                    files=[{"path": name, "content": content}],
+                )
+            return {"role": "assistant", "content": "Submitted"}
+
+    app.model_factory = Model
+    result = app.evolve_once()
+    assert result["status"] == "succeeded"
+    assert result["integration"]["status"] == "integrated"
+    commit = result["integration"]["commit"]
+    assert source_file(app.config.repo, commit, name) == content.encode()
+    assert source_file(app.config.repo, commit, "tool.py") == source_file(
+        app.config.repo, base, "tool.py"
+    )
+    assert revision(app.config.repo) == base and not (app.config.repo / name).exists()
+    evidence = next(row for row in store.observations(project) if row["kind"] == "source_review")
+    row = store.list(project)[0]
+    assert row["id"] in result["proposals"]
+    assert row["observation_ids"] == [evidence["id"]]
+    assert row["result_commit"] == commit and row["status"] == "integrated"
+
+
 def test_proactive_fences_replicas_and_recovers_expired_lease(store, project, tmp_path):
     app = application(store, project, tmp_path)
     workers = [ProactiveEvolution(app), ProactiveEvolution(app)]

@@ -42,7 +42,7 @@ Use `make_change(repo, base, path, content)` to derive the hash. A null hash mea
 3. Renew the lease in a heartbeat thread. A stale token cannot complete another worker's claim.
 4. Read the canonical integration branch. Recover an existing commit carrying this proposal's exact trailer if a prior worker published before losing DB connectivity.
 5. Require the base commit to be an ancestor of the integration head. Verify before-hashes against both base and head; changed files become conflicts.
-6. Create a detached worktree at that head and apply replacements. Path traversal, private metadata paths, and symlinks are rejected.
+6. Create a detached worktree at that head and apply replacements. Path traversal, private metadata paths, and symlinks are rejected. Stage proposal paths literally, including names with brackets, wildcards or Git pathspec-looking prefixes such as `:(literal)`; they must never select or exclude other files.
 7. Run configured argv checks with a timeout. Environment variables are minimized, and candidate `src/` and repository root precede installed code on `PYTHONPATH`. Tests may use dependencies installed in the worker environment. Changed dependencies require operator environment preparation.
 8. Reject validation that modifies tracked candidate content. Commit the validated index using `commit-tree`, without hooks or signing.
 9. CAS the integration ref from the validated head to the candidate commit. If another worker advanced it, return the proposal to pending for fresh validation.

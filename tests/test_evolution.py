@@ -60,6 +60,52 @@ def test_integrates_in_separate_branch(store, repo, project):
     assert not git(repo, "status", "--porcelain")
 
 
+@pytest.mark.parametrize(
+    "name", ["routes/[slug]/page.py", "literal*.py", ":(literal)tool.py", ":(exclude)*.py"]
+)
+@pytest.mark.parametrize("operation", ["create", "replace", "delete"])
+def test_integration_stages_literal_paths(store, repo, project, name, operation):
+    original, replacement = "# synthetic original\n", "# synthetic replacement\n"
+    target = repo / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if operation != "create":
+        target.write_text(original)
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "Synthetic literal path")
+    base = revision(repo)
+    content = None if operation == "delete" else replacement
+    identifier = proposal(store, repo, project, path=name, content=content)
+    # A live checkout's unrelated user edit must never enter candidate validation/publication.
+    (repo / "tool.py").write_text("# uncommitted synthetic user edit\n")
+    check = (
+        "from pathlib import Path; "
+        f"p = Path({name!r}); "
+        + (
+            "assert not p.exists(); "
+            if content is None
+            else f"assert p.read_text() == {content!r}; "
+        )
+        + "assert Path('tool.py').read_text() == 'def answer():\\n    return 1\\n'; "
+        "print('LITERAL_GATE_PASSED')"
+    )
+    result = worker(store, repo, project, code=check).once()
+    assert result["status"] == "integrated", result
+    assert "LITERAL_GATE_PASSED" in result["report"]
+    assert result["id"] == identifier
+    assert source_file(repo, result["commit"], name) == (
+        None if content is None else content.encode()
+    )
+    changed = git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", result["commit"])
+    assert changed.split("\0") == [name, ""]
+    assert revision(repo) == base
+    assert (repo / "tool.py").read_text() == "# uncommitted synthetic user edit\n"
+    assert target.exists() is (operation != "create")
+    if target.exists():
+        assert target.read_text() == original
+    row = next(row for row in store.list(project) if row["id"] == identifier)
+    assert row["status"] == "integrated" and row["result_commit"] == result["commit"]
+
+
 def test_exact_edits_use_pinned_blob_and_preserve_unrelated_bytes(repo):
     original = "# 你好\r\n" + "# padding\r\n" * 2500 + "value = 1\r\n# tail\n"
     (repo / "large.py").write_bytes(original.encode())
