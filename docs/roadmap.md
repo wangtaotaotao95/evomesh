@@ -121,3 +121,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Optional workspace path-pattern filtering before file-search reads/quotas, with stable pagination semantics, source digests and private source-linked recovery evidence
 - [x] Browser waits can require visible status text under a shared deadline, with real Chromium checks and private source-linked timeout evidence
 - [x] Literal proposal-path staging through integration, preventing Git pathspec interpretation from omitting valid source changes or falsely marking them integrated
+- [x] Optional Unicode case-insensitive literal search for workspace tools and pinned evolution sources, preserving original coordinates, read gates and versioned integration evidence

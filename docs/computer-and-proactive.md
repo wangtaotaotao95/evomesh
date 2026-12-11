@@ -252,7 +252,7 @@ matching lines to skip) and `limit` (1–100 results, default 100). Results reta
 the existing `matches` and `truncated` fields, adding `next_offset`,
 `scan_limit_reached`, `scanned_files` and `skipped_files`. The complete JSON page
 fits within 18,000 characters, including escaping. Follow `next_offset` with the
-same query/path/glob; fewer than `limit` results may be returned to fit the budget.
+same query/path/glob/case_sensitive; fewer than `limit` results may be returned to fit the budget.
 Each citation keeps its workspace-relative path, line number and up to 500
 characters of text around the first literal match on that line. Short lines keep
 `path`, `line`, `text` and `sha256` fields. Long lines additionally report `column`
@@ -268,6 +268,14 @@ file to inspect the full match or surrounding text.
 indicates another result page or the scan ceiling. Excerpt clipping alone is not
 an output-limit observation because the complete file remains available through
 file reading. This applies equally to assistant calls and `workspace_tools` users.
+
+`case_sensitive` defaults to `true`. Set it to `false` to find case variants:
+`search_files(query="todo", glob="*.py", case_sensitive=False)`. Matching uses
+Unicode case-insensitive literal text, not regular expressions: punctuation such
+as `.*` still matches only those exact characters. It does not expand multi-character
+case folds (`strasse` does not match `Straße`). Previews, line/column coordinates,
+character offsets and digests always refer to the original source, not a lowercased
+copy. This option affects file content only; path/glob matching remains case-sensitive.
 
 Optional `glob` (1–512 characters) filters workspace-relative POSIX file paths
 before reads and the 1,000-file quota. For example,
@@ -549,8 +557,10 @@ existing source-file eligibility checks. Narrow prefixes to conserve model steps
 pagination removes the inaccessible suffix, but does not make an arbitrarily
 large repository cheap to enumerate or review.
 
-`search_source(query, prefix="", offset=0, line_offset=0, limit=50)` locates literal,
-case-sensitive text in the same pinned revision. It returns one match per matching
+`search_source(query, prefix="", offset=0, line_offset=0, limit=50, case_sensitive=True)`
+locates literal text in the same pinned revision. Set `case_sensitive=false` in tool
+arguments to find case variants using the same Unicode matching rules as
+`search_files`; prefix matching remains literal and case-sensitive. It returns one match per matching
 line, with the path, one-based line/column, a match-centered preview of up to 500
 characters, and a zero-based character `offset` usable with `read_source`. The
 query is limited to 500 characters; regex and multiline matching are not supported.
@@ -558,7 +568,7 @@ Prefixes are literal, as for `list_source`.
 
 Each call examines at most 50 catalog entries and returns at most `limit` matches
 (1–100) within an 18,000-character JSON budget including escaping. If `next_cursor`
-is not null, pass its `offset` and `line_offset` with the **same query and prefix**.
+is not null, pass its `offset` and `line_offset` with the **same query, prefix and case_sensitive**.
 Continue even after an empty match page: later files can still match. Cursors count
 paths and lines, not matches, and are valid only within this reflection cycle.
 Private metadata paths, nonregular files, files over 100,000 bytes, binary and

@@ -1,14 +1,20 @@
 """Bounded literal discovery in a reflection cycle's pinned Git sources."""
 
 import json
+import re
 
 from .evolution import source_file
 
 
-def search_source_page(repo, base, paths, query, *, offset=0, line_offset=0, limit=50, guard=None):
+def search_source_page(
+    repo, base, paths, query, *, offset=0, line_offset=0, limit=50, guard=None, case_sensitive=True
+):
     """Search at most 50 catalog entries; snippets do not count as source inspection."""
     if not isinstance(query, str) or not 1 <= len(query) <= 500:
         raise ValueError("Query must contain 1–500 characters")
+    if type(case_sensitive) is not bool:
+        raise ValueError("case_sensitive must be boolean")
+    pattern = None if case_sensitive else re.compile(re.escape(query), re.IGNORECASE)
     if type(offset) is not int or not 0 <= offset <= len(paths):
         raise ValueError("Offset must be within the matching source paths")
     if type(line_offset) is not int or line_offset < 0:
@@ -50,7 +56,11 @@ def search_source_page(repo, base, paths, query, *, offset=0, line_offset=0, lim
         char_offset = sum(map(len, lines[:first_line]))
         for number in range(first_line, len(lines)):
             line = lines[number].splitlines()[0]
-            position = line.find(query)
+            if pattern is None:
+                position = line.find(query)
+            else:
+                match = pattern.search(line)
+                position = match.start() if match else -1
             if position >= 0:
                 before = min(100, 500 - len(query))
                 start = min(max(0, position - before), max(0, len(line) - 500))

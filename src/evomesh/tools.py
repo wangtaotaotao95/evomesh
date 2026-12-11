@@ -6,6 +6,7 @@ import fnmatch
 import hashlib
 import json
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -300,12 +301,20 @@ def workspace_tools(root: Path) -> list[Tool]:
         return write_file(path, content)
 
     def search_files(
-        query: str, path: str = ".", offset: int = 0, limit: int = 100, glob: str | None = None
+        query: str,
+        path: str = ".",
+        offset: int = 0,
+        limit: int = 100,
+        glob: str | None = None,
+        case_sensitive: bool = True,
     ) -> dict:
         import os
 
         if not query:
             raise ValueError("Search query must not be empty")
+        if type(case_sensitive) is not bool:
+            raise ValueError("case_sensitive must be boolean")
+        pattern = None if case_sensitive else re.compile(re.escape(query), re.IGNORECASE)
         if glob is not None and (
             not isinstance(glob, str) or not 1 <= len(glob) <= 512 or "\0" in glob
         ):
@@ -366,7 +375,11 @@ def workspace_tools(root: Path) -> list[Tool]:
                 continue
             digest = hashlib.sha256(raw).hexdigest()
             for number, line in enumerate(content.splitlines(), 1):
-                position = line.find(query)
+                if pattern is None:
+                    position = line.find(query)
+                else:
+                    match = pattern.search(line)
+                    position = match.start() if match else -1
                 if position < 0:
                     continue
                 if seen < offset:
@@ -521,7 +534,10 @@ def workspace_tools(root: Path) -> list[Tool]:
         Tool(
             "search_files",
             "Search a workspace file or directory by literal substring. Returns file/line "
-            "evidence in bounded pages; follow next_offset with the same query/path/glob. "
+            "evidence in bounded pages; follow next_offset with the same query/path/glob and "
+            "case_sensitive (default true). false enables Unicode case-insensitive literal "
+            "matching, not regex or multi-character case folding. Coordinates and previews "
+            "refer to original text. "
             "Optional glob filters workspace-relative POSIX paths before the 1,000-file quota. "
             "It is case-sensitive: *.py includes nested Python files, src/* limits paths; "
             "* and ? can match slashes, [] matches character sets, ** has no special meaning. "
@@ -539,6 +555,7 @@ def workspace_tools(root: Path) -> list[Tool]:
                     "query": {"type": "string", "minLength": 1},
                     "path": {"type": "string"},
                     "glob": {"type": "string", "minLength": 1, "maxLength": 512},
+                    "case_sensitive": {"type": "boolean"},
                     "offset": {"type": "integer", "minimum": 0, "maximum": 100_000_000},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                 },

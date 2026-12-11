@@ -164,7 +164,10 @@ def test_search_empty_scopes_and_errors_keep_source_provenance_private(store, pr
     assert "PRIVATE_SEARCH_TERM" not in json.dumps(rows)
 
 
-def test_search_requires_source_read_before_evidence_and_integrates_edit(store, project, repo):
+@pytest.mark.parametrize("case_sensitive", [True, False])
+def test_search_requires_source_read_before_evidence_and_integrates_edit(
+    store, project, repo, case_sensitive
+):
     (repo / "tool.py").write_text("def answer():\n    return 1\n")
     (repo / "other.py").write_text("# return 1 outside selected prefix\n")
     base, _ = snapshot(repo)
@@ -177,7 +180,12 @@ def test_search_requires_source_read_before_evidence_and_integrates_edit(store, 
             self.step += 1
             if self.step == 1:
                 (repo / "tool.py").write_text("uncommitted user edit")
-                return call("search_source", query="return 1", prefix="tool")
+                return call(
+                    "search_source",
+                    query="return 1" if case_sensitive else "RETURN 1",
+                    prefix="tool",
+                    case_sensitive=case_sensitive,
+                )
             if self.step == 2:
                 page = json.loads(messages[-1]["content"])
                 assert page["base_commit"] == base and page["total_paths"] == 1

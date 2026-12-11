@@ -434,7 +434,12 @@ class Agent:
                 end = offset + (end - offset) // 2
 
         def search_source(
-            query: str, prefix: str = "", offset: int = 0, line_offset: int = 0, limit: int = 50
+            query: str,
+            prefix: str = "",
+            offset: int = 0,
+            line_offset: int = 0,
+            limit: int = 50,
+            case_sensitive: bool = True,
         ) -> dict:
             from .source_search import search_source_page
 
@@ -447,6 +452,7 @@ class Agent:
                 line_offset=line_offset,
                 limit=limit,
                 guard=guard,
+                case_sensitive=case_sensitive,
             )
 
         def read_source(path: str, offset: int = 0, limit: int = 12000) -> dict:
@@ -581,17 +587,22 @@ class Agent:
             ),
             Tool(
                 "search_source",
-                "Search literal, case-sensitive text at the pinned base commit. Optional prefix "
-                "filters repository paths literally. Scans at most 50 paths per call; follow "
+                "Search literal text (case-sensitive by default) at the pinned base commit. "
+                "Optional prefix filters repository paths literally. Scans at most 50 paths "
+                "per call; follow "
                 "next_cursor's offset/line_offset with the SAME query/prefix until null, even "
                 "after empty pages. Skips private paths, nonregular, binary, invalid UTF-8 and "
                 "oversized files. Returns one preview per matching line. Use each match's path "
                 "and character offset with read_source before recording findings or exact edits; "
-                "search snippets alone do not count as inspection.",
+                "search snippets alone do not count as inspection. Optional case_sensitive=false "
+                "enables Unicode case-insensitive literal matching, not regex or multi-character "
+                "case folding. Keep this setting unchanged across pages; previews and offsets "
+                "refer to original source text.",
                 object_schema(
                     {
                         "query": {"type": "string", "minLength": 1, "maxLength": 500},
                         "prefix": {"type": "string", "maxLength": 1000},
+                        "case_sensitive": {"type": "boolean"},
                         "offset": {"type": "integer", "minimum": 0},
                         "line_offset": {"type": "integer", "minimum": 0},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 100},
