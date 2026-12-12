@@ -213,6 +213,9 @@ class BrowserSession:
                     raise TimeoutError("Browser text wait timed out") from None
         elif action == "back":
             self.page.go_back(wait_until="domcontentloaded")
+        elif action == "reload":
+            check_url(self.page.url, self.allowed_hosts)
+            self.page.reload(wait_until="domcontentloaded")
         elif action not in {"snapshot", "screenshot"}:
             raise ValueError("Unknown browser action")
         result = self._snapshot(selector if action == "snapshot" else None)
@@ -274,7 +277,10 @@ def browser_tool(session_factory) -> Tool:
     return Tool(
         "browser",
         "Use a fresh Chromium page, retained within this task only: open, snapshot, click, hover, "
-        "scroll, fill, press, select, check, wait, back, screenshot. "
+        "scroll, fill, press, select, check, wait, back, reload, screenshot. "
+        "reload refreshes the current page in the same task context and returns a fresh snapshot; "
+        "no URL or selector is needed. It may discard unsaved page state or repeat requests. "
+        "Wait for expected content separately when the page loads results asynchronously. "
         "hover needs selector: move the pointer to reveal menus/tooltips without clicking; "
         "inspect the returned snapshot before choosing the next action. "
         "scroll needs selector and delta_y (nonzero integer, -5000 to 5000 pixels): "
@@ -312,6 +318,7 @@ def browser_tool(session_factory) -> Tool:
                         "check",
                         "wait",
                         "back",
+                        "reload",
                         "screenshot",
                     ]
                 },

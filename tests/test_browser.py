@@ -1026,3 +1026,118 @@ def test_chromium_scroll_failure_has_private_source_evidence(
     assert detail["capability"] == "browser" and detail["error"] == error_type
     assert detail["source_paths"] == ["src/evomesh/browser.py"]
     assert "PRIVATE" not in json.dumps(rows) and "example.com" not in json.dumps(rows)
+
+
+def test_reload_requires_open_page(tmp_path):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        with pytest.raises(ValueError, match="Open a page first"):
+            session.operate("reload")
+        assert session.page is None and session.driver is None
+
+
+@pytest.fixture
+def reload_page(monkeypatch):
+    if os.getenv("EVOMESH_TEST_BROWSER") != "1":
+        pytest.skip("Enable EVOMESH_TEST_BROWSER after playwright install chromium")
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", ("93.184.216.34", 443))]
+    )
+    original = BrowserSession._start
+    fixture = {"requests": [], "mode": "normal"}
+
+    def serve(route):
+        if route.request.url.endswith("/pending.js"):
+            return  # Keep DOMContentLoaded pending until the navigation timeout.
+        fixture["requests"].append(route.request.url)
+        if fixture["mode"] == "abort":
+            route.abort()
+            return
+        script = '<script src="/pending.js"></script>' if fixture["mode"] == "timeout" else ""
+        route.fulfill(
+            content_type="text/html",
+            body=f"""<title>Refresh {len(fixture["requests"])}</title>
+            <p id="status"></p><input id="draft">
+            <script>
+              const visits = Number(sessionStorage.getItem('visits') || 0) + 1;
+              sessionStorage.setItem('visits', visits);
+              document.querySelector('#status').textContent = 'Visits ' + visits;
+            </script>{script}""",
+        )
+
+    def start(self):
+        original(self)
+        self.context.route("https://example.com/**", serve)
+
+    monkeypatch.setattr(BrowserSession, "_start", start)
+    return fixture
+
+
+def test_chromium_reload_refreshes_current_url_and_preserves_task_context(tmp_path, reload_page):
+    url = "https://example.com/PRIVATE?batch=1#section"
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        assert session.operate("open", url=url)["title"] == "Refresh 1"
+        session.operate("fill", selector="#draft", text="Unsaved synthetic draft")
+        context, page = session.context, session.page
+        raw = browser_tool(lambda: session).invoke('{"action":"reload"}')
+        result = json.loads(raw)
+        assert len(raw) <= 18000
+        assert result["url"] == url and result["title"] == "Refresh 2"
+        assert "Visits 2" in result["text"] and "Visits 2" in result["snapshot"]
+        assert session.context is context and session.page is page
+        draft = session.executor.submit(lambda: session.page.locator("#draft").input_value())
+        assert draft.result() == ""
+        assert reload_page["requests"] == [url.split("#")[0]] * 2
+    assert session.closed
+
+
+def test_chromium_reload_rechecks_current_url_allowlist(tmp_path, reload_page):
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/PRIVATE")
+        session.allowed_hosts = []
+        with pytest.raises(ValueError):
+            session.operate("reload")
+        assert len(reload_page["requests"]) == 1
+
+
+@pytest.mark.parametrize("mode,error", [("abort", "Error"), ("timeout", "TimeoutError")])
+def test_chromium_reload_failure_records_private_source_evidence(
+    tmp_path, store, project, reload_page, mode, error
+):
+    class Model:
+        def complete(self, messages, tools):
+            if messages[-1]["role"] == "tool":
+                assert json.loads(messages[-1]["content"])["error"] == error
+                assert "PRIVATE" not in messages[-1]["content"]
+                return {"role": "assistant", "content": "Inspect before retrying"}
+            schema = next(t for t in tools if t["function"]["name"] == "browser")
+            assert "reload" in schema["function"]["parameters"]["properties"]["action"]["enum"]
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "reload",
+                        "type": "function",
+                        "function": {"name": "browser", "arguments": '{"action":"reload"}'},
+                    }
+                ],
+            }
+
+    with BrowserSession(tmp_path, ["example.com"]) as session:
+        session.operate("open", url="https://example.com/PRIVATE")
+        reload_page["mode"] = mode
+        session.executor.submit(session.context.set_default_timeout, 200).result()
+        with AgentApp(
+            Config(project=project, workspace=tmp_path), store=store, model=Model()
+        ) as app:
+            app.register(browser_tool(lambda: session))
+            assert app.run("Synthetic refresh task") == "Inspect before retrying"
+            assert app.last_run_metrics["tool_calls"] == 1
+            assert app.last_run_metrics["tool_errors"] == 1
+            assert "PRIVATE" not in json.dumps(app.learning.list())
+        assert len(reload_page["requests"]) == 2  # No automatic replay after failure.
+    rows = store.observations(project)
+    assert len(rows) == 1 and rows[0]["kind"] == "tool_error"
+    detail = json.loads(rows[0]["detail"])
+    assert detail["capability"] == "browser" and detail["error"] == error
+    assert detail["source_paths"] == ["src/evomesh/browser.py"]
+    assert "PRIVATE" not in json.dumps(rows)

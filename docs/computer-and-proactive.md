@@ -69,7 +69,7 @@ supervisor can report/restart it. `app.evolve_once()` remains the one-cycle API.
 |---|---|
 | `terminal` | Explicit argv, optional workspace-relative `cwd`, no implicit shell; bounded output; timeout kills process group |
 | `execute_code` | One-shot Python (`-I -u`) or local Node.js; optional `cwd`; same backend/timeout as terminal |
-| `browser` | `open`, `snapshot`, `click`, `hover`, `scroll`, `fill`, `press`, `select`, `check`, `wait`, `back`, `screenshot`; inspect snapshots to choose CSS selectors |
+| `browser` | `open`, `snapshot`, `click`, `hover`, `scroll`, `fill`, `press`, `select`, `check`, `wait`, `back`, `reload`, `screenshot`; inspect snapshots to choose CSS selectors |
 | `list_files_page` | Paginated directory names with listing digest checks; directories end in `/` |
 | `read_file_chunk` | Bounded UTF-8 pages with character offsets and optional SHA-256 version checks |
 | `search_files` | Literal substring search in a file/directory, bounded pages with path/line citations; at most 1,000 files per call |
@@ -390,6 +390,23 @@ text, titles, selectors or URLs into the shared ledger.
 
 Browser navigation and subrequests must pass configured host, HTTPS and public-IP
 checks. Redirects are intercepted too; service workers and WebSockets are blocked.
+
+Use `reload` to refresh the current page after its remote content changes:
+
+```json
+{"action": "reload"}
+```
+
+Framework callers use `session.operate("reload")` after opening a page. No URL or
+selector is required. It rechecks the current URL and uses the existing task's
+page/context, retaining cookies and session storage within that task. Like
+[Playwright page reload](https://playwright.dev/python/docs/api/class-page#page-reload),
+this is a normal refresh, not an explicit cache-bypass option. Unsaved DOM/form
+state may be lost and navigation can repeat requests; there is no automatic retry.
+The session navigation timeout applies through `DOMContentLoaded`, then the tool
+returns a fresh bounded whole-page snapshot. For asynchronous application results,
+use `wait` for the expected state/text afterwards. Navigation failures retain the
+same private browser-source evolution evidence as other browser actions.
 
 Use `hover` with a CSS `selector` to reveal pointer-driven menus or tooltips:
 

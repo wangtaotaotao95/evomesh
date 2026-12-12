@@ -123,3 +123,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Literal proposal-path staging through integration, preventing Git pathspec interpretation from omitting valid source changes or falsely marking them integrated
 - [x] Optional Unicode case-insensitive literal search for workspace tools and pinned evolution sources, preserving original coordinates, read gates and versioned integration evidence
 - [x] Unbuffered Python validation diagnostics survive timeouts and abrupt exits in bounded SQL reports without publishing failed candidates
+- [x] Explicit current-page browser reload in the existing task context, with bounded fresh snapshots, navigation timeout and private source-linked failure evidence
