@@ -122,3 +122,4 @@ Use [the capability alignment matrix](alignment.md) to distinguish implemented p
 - [x] Browser waits can require visible status text under a shared deadline, with real Chromium checks and private source-linked timeout evidence
 - [x] Literal proposal-path staging through integration, preventing Git pathspec interpretation from omitting valid source changes or falsely marking them integrated
 - [x] Optional Unicode case-insensitive literal search for workspace tools and pinned evolution sources, preserving original coordinates, read gates and versioned integration evidence
+- [x] Unbuffered Python validation diagnostics survive timeouts and abrupt exits in bounded SQL reports without publishing failed candidates

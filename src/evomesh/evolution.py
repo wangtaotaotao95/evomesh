@@ -243,6 +243,7 @@ class Integrator:
                 PYTHONPATH=str(work / "src") + os.pathsep + str(work),
                 PYTHONNOUSERSITE="1",
                 PYTHONDONTWRITEBYTECODE="1",
+                PYTHONUNBUFFERED="1",
             )
             for command in self.checks:
                 if guard:

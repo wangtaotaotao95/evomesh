@@ -360,6 +360,37 @@ def test_timeout_and_checked_out_branch(store, repo, project):
         worker(store, repo, project, branch="main").once()
 
 
+@pytest.mark.parametrize("ending", ["time.sleep(30)", "os._exit(7)"])
+def test_python_validation_keeps_unflushed_diagnostics(store, repo, project, ending):
+    (repo / "check.py").write_text(
+        "import os, sys, time\n"
+        "print('SYNTHETIC_PROGRESS', end='')\n"
+        "sys.stderr.write('SYNTHETIC_DETAIL')\n" + ending + "\n"
+    )
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "Synthetic validation script")
+    before = revision(repo)
+    identifier = proposal(store, repo, project)
+    result = Integrator(
+        store,
+        repo,
+        project,
+        [[sys.executable, "check.py"], [sys.executable, "-c", "print('MUST_NOT_RUN')"]],
+        timeout=1,
+    ).once()
+    assert result["status"] == "rejected" and result["commit"] is None
+    # Markers occur only in captured output, not the command argv printed in reports.
+    assert "SYNTHETIC_PROGRESSSYNTHETIC_DETAIL" in result["report"]
+    assert "MUST_NOT_RUN" not in result["report"]
+    if "sleep" in ending:
+        assert "captured 34 bytes before deadline" in result["report"]
+    row = next(row for row in store.list(project) if row["id"] == identifier)
+    assert row["report"] == result["report"] and row["result_commit"] is None
+    assert revision(repo, "evolution/main") == before
+    assert revision(repo) == before
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
 def test_timeout_report_keeps_prior_checks_and_bounded_partial_output(store, repo, project):
     identifier = proposal(store, repo, project)
     before = revision(repo)

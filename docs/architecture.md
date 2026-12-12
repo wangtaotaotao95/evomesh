@@ -54,6 +54,14 @@ spooling full output to disk. Truncated reports include the captured byte count;
 the SQL ledger retains its existing final 16,000-character report limit. Successful
 checks and nonzero exits still pass through the same publication gates.
 
+Validation sets `PYTHONUNBUFFERED=1` in its sanitized environment so ordinary
+Python stdout/stderr writes can reach the bounded capture before a timeout or
+abrupt exit. This includes Python children that inherit that environment; command
+argv is unchanged. Interpreters launched with `-E` or `-I` ignore this setting
+(operators can use `-u` explicitly), and programs can introduce their own buffers.
+It does not change buffering in other languages or provide live output streaming.
+Reports remain subject to the existing capture and SQL size limits.
+
 Once the renewal thread detects lease loss or a renewal error, the active check
 is interrupted and its process group is cleaned up. The capture loop checks that
 signal between reads and waits of at most 100 ms, even if the child is quiet or
